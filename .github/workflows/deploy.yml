@@ -3,8 +3,9 @@ name: Update data and deploy
 on:
   schedule:
     # ČHMÚ publishes each hour's file about 30 minutes after the hour ends.
-    # Several tries per hour, because GitHub often starts scheduled runs late.
-    - cron: "33,45,58 * * * *"
+    # Once an hour is enough: the page gets the newest hour live through the Cloudflare Worker,
+    # this run only keeps the history charts and daily archive up to date.
+    - cron: "40 * * * *"
   push:
     branches: [main]
   workflow_dispatch:
