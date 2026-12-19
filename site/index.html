@@ -22,11 +22,11 @@
   * { box-sizing: border-box; }
   body { margin: 0; font: 16px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
          background: var(--bg); color: var(--text); }
-  main { max-width: 760px; margin: 0 auto; padding: 16px 14px 40px; }
+  main { max-width: 760px; margin: 0 auto; padding: 10px 8px 32px; }
   h1 { font-size: 1.25rem; margin: 4px 0 2px; }
   h2 { font-size: 1rem; margin: 0 0 8px; }
   .muted { color: var(--muted); font-size: .875rem; }
-  .card { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 14px; margin: 12px 0; }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 12px; margin: 8px 0; }
   .row { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
   select, button { font: inherit; color: inherit; background: var(--card); border: 1px solid var(--line);
                    border-radius: 8px; padding: 6px 10px; }
@@ -43,15 +43,21 @@
   .val { font-size: 1.15rem; font-weight: 600; }
   .up { font-weight: 700; }
   tr[data-comp] { cursor: pointer; }
-  td.sp { width: 100px; padding-right: 6px; }
-  .spark { width: 96px; height: 34px; display: block; margin-left: auto; }
+  #nowTable { table-layout: fixed; }
+  #nowTable td { padding: 7px 0; vertical-align: middle; }
+  #nowTable td.num { width: 96px; }
+  #nowTable tr:last-child td { border-bottom: 0; }
+  td.nm { width: 33%; padding-right: 6px !important; }
+  td.sp { padding: 4px 8px !important; }
+  .spark { width: 100%; height: auto; display: block; }
+  td.nm .small { line-height: 1.25; }
   .src { color: var(--accent); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 34vw; }
   .chart .lim { margin-top: 2px; }
-  td.num .small { font-weight: 400; white-space: normal; display: inline-block; line-height: 1.2; margin-top: 2px; }
+  td.num .small { font-weight: 400; white-space: normal; display: inline-block; line-height: 1.2; margin-top: 2px; font-size: .72rem; white-space: nowrap; }
   .flash { animation: flash 1.4s ease-out; border-radius: 8px; }
   @keyframes flash { from { background: color-mix(in srgb, var(--accent) 22%, transparent); } to { background: transparent; } }
   .pill { display: inline-block; min-width: 3.2em; text-align: center; padding: 1px 8px; border-radius: 999px; }
-  .summary { border-radius: 10px; padding: 10px 12px; margin: 0 0 10px; }
+  .summary { border-radius: 10px; padding: 8px 12px; margin: 0 0 4px; }
   .summary b { font-size: 1.1rem; }
   .legend { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 8px; }
   .legend span { font-size: .72rem; padding: 1px 6px; border-radius: 999px; }
@@ -94,11 +100,10 @@
   <section class="card">
     <h2 data-i18n="latestH"></h2>
     <div id="summary"></div>
-    <table>
-      <thead><tr><th data-i18n="thPollutant"></th><th class="num" data-i18n="thTrend"></th><th class="num" data-i18n="thLastHour"></th></tr></thead>
+    <table id="nowTable">
       <tbody id="latestBody"></tbody>
     </table>
-    <div class="muted" id="latestNote" style="margin-top:6px"></div>
+    <div class="muted small" id="latestNote" style="margin-top:6px"></div>
     <div class="legend" id="legend"></div>
   </section>
 
@@ -482,12 +487,12 @@ function last24(st, c, h) {
   return (isNoisy(st, c) ? smooth3(s) : s).slice(-24);
 }
 
-function sparkSVG(c, vals) {
-  const W = 104, H = 34, T = 2, B = 2;
+function sparkSVG(c, vals, W) {
+  const H = 50, T = 14, B = 3;
   const present = vals.filter(v => v != null);
   if (!present.length) return '<span class="muted small">–</span>';
   const max = niceMax(Math.max(...present, 1));
-  const x = (i) => (i / Math.max(1, vals.length - 1)) * (W - 4) + 1;
+  const x = (i) => (i / Math.max(1, vals.length - 1)) * (W - 8) + 4;
   const y = (v) => T + (1 - v / max) * (H - T - B);
   let d = "", pen = false, lastI = -1;
   vals.forEach((v, i) => {
@@ -496,12 +501,14 @@ function sparkSVG(c, vals) {
   });
   const lv = level(c, vals[lastI]);
   return `<svg class="spark" viewBox="0 0 ${W} ${H}" aria-hidden="true">` + bandsSVG(c, max, y, 0, W, 0) +
-    `<path d="${d}" fill="none" stroke="var(--accent)" stroke-width="1.5" stroke-linejoin="round"/>` +
-    `<circle cx="${x(lastI).toFixed(1)}" cy="${y(vals[lastI]).toFixed(1)}" r="3" fill="${lv != null ? LEVELS[lv].bg : "var(--accent)"}" stroke="var(--text)" stroke-width="0.8"/></svg>`;
+    `<text x="2" y="10" font-size="10" fill="var(--muted)">24 h · ⌀ ${num(avg(vals))}</text>` +
+    `<path d="${d}" fill="none" stroke="var(--accent)" stroke-width="1.6" stroke-linejoin="round"/>` +
+    `<circle cx="${x(lastI).toFixed(1)}" cy="${y(vals[lastI]).toFixed(1)}" r="3.2" fill="${lv != null ? LEVELS[lv].bg : "var(--accent)"}" stroke="var(--text)" stroke-width="0.8"/></svg>`;
 }
 
 function renderLatest(st, h) {
   const rows = [], later = [];
+  const sparks = [];
   let oldest = null, worst = null, other = false, noisyShown = false;
   for (const { c, st: src, d } of rowSources(st)) {
     const own = src === st;
@@ -515,16 +522,22 @@ function renderLatest(st, h) {
     if (lv != null && (!worst || lv > worst.lv)) worst = { lv, c, v: l.v };
     if (!own) { other = true; if (!sh) later.push(src); }
     const vals = sh ? last24(src, c, sh) : null;
-    rows.push('<tr data-comp="' + c + '" data-code="' + esc(src.code) + '"><td><b>' + NAMES[c] + "</b>" +
+    rows.push('<tr data-comp="' + c + '" data-code="' + esc(src.code) + '"><td class="nm"><b>' + NAMES[c] + "</b>" +
       (own ? "" : '<div class="small src">' + esc(src.name) + "</div>" + '<div class="small src">' + fmtKm(d) + " km</div>") + "</td>" +
-      '<td class="sp" id="sp-' + c + '">' + (vals ? sparkSVG(c, vals) : "") +
-      '<div class="muted small" style="text-align:right">⌀ ' + (vals ? num(avg(vals)) : "…") + "</div></td>" +
+      '<td class="sp" data-i="' + sparks.push([c, vals]) + '"></td>' +
       '<td class="num">' + (l ? pill(c, l.v) : "–") +
-      (lv != null ? '<br><span class="small">' + LEVELS[lv].name + "</span>" : BANDS[c] ? "" : '<br><span class="muted small">' + t("notRated") + "</span>") +
+      (lv != null ? '<br><span class="small">' + LEVELS[lv].name + "</span>" : "") +
       (noisy ? '<br><span class="muted small">' + t("avg3") + "</span>" : "") +
       (stale ? '<br><span class="muted small">' + fmtFull.format(new Date(l.t)) + "</span>" : "") + "</td></tr>");
   }
   $("latestBody").innerHTML = rows.join("") || '<tr><td colspan="3" class="muted">' + t("noData") + '</td></tr>';
+  // draw the sparklines at the cell's real width so they stay sharp and tall enough
+  const cells = $("latestBody").querySelectorAll("td.sp");
+  const sw = Math.max(80, (cells[0]?.clientWidth || 96) - 16);
+  cells.forEach((td) => {
+    const [c, vals] = sparks[td.dataset.i - 1];
+    if (vals) td.innerHTML = sparkSVG(c, vals, sw);
+  });
   $("latestNote").textContent = (oldest ? t("lastHourNote", hourLabel(oldest)) : t("noRecentStation")) +
     (other ? t("otherNote") : "") + (noisyShown ? t("noisyNote") : "");
   if (worst) {
@@ -969,7 +982,7 @@ $("ranges").addEventListener("click", (e) => {
 });
 function rerenderCharts() {
   const st = stations.find(s => s.code === current);
-  if (st && histCache[current]) renderCharts(st, histCache[current]);
+  if (st && histCache[current]) { renderLatest(st, histCache[current]); renderCharts(st, histCache[current]); }
 }
 let resizeTimer;
 window.addEventListener("resize", () => { clearTimeout(resizeTimer); resizeTimer = setTimeout(rerenderCharts, 200); });
