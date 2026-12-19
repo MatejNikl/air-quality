@@ -42,6 +42,9 @@
   td.num { text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
   .val { font-size: 1.15rem; font-weight: 600; }
   .up { font-weight: 700; }
+  tr[data-comp] { cursor: pointer; }
+  .flash { animation: flash 1.4s ease-out; border-radius: 8px; }
+  @keyframes flash { from { background: color-mix(in srgb, var(--accent) 22%, transparent); } to { background: transparent; } }
   .pill { display: inline-block; min-width: 3.2em; text-align: center; padding: 1px 8px; border-radius: 999px; }
   .summary { border-radius: 10px; padding: 10px 12px; margin: 0 0 10px; }
   .summary b { font-size: 1.1rem; }
@@ -466,7 +469,7 @@ function renderLatest(st, h) {
     if (l && !stale && (!oldest || l.t < oldest)) oldest = l.t;
     const lv = l && !stale ? level(c, l.v) : null;
     if (lv != null && (!worst || lv > worst.lv)) worst = { lv, c, v: l.v };
-    rows.push("<tr><td><b>" + NAMES[c] + "</b>" + (lim ? '<br><span class="muted small">' + t("limit") + " " + t("lim_" + c) + "</span>" : "") + "</td>" +
+    rows.push('<tr data-comp="' + c + '"><td><b>' + NAMES[c] + "</b>" + (lim ? '<br><span class="muted small">' + t("limit") + " " + t("lim_" + c) + "</span>" : "") + "</td>" +
       '<td class="num">' + (l ? pill(c, l.v) : "–") + (noisy ? '<br><span class="muted small">' + t("avg3") + "</span>" : "") +
       (stale ? '<br><span class="muted small">' + fmtFull.format(new Date(l.t)) + "</span>" : "") + "</td>" +
       '<td class="num">' + num(a24) + "</td>" +
@@ -494,7 +497,7 @@ function renderNearest() {
       if (!best || d < best.d) best = { st, d, l };
     }
     if (!best) continue;
-    rows.push("<tr><td><b>" + NAMES[c] + '</b></td><td class="num">' + pill(c, best.l.v) + "</td>" +
+    rows.push('<tr data-comp="' + c + '" data-code="' + esc(best.st.code) + '"><td><b>' + NAMES[c] + '</b></td><td class="num">' + pill(c, best.l.v) + "</td>" +
       '<td><a href="#" data-code="' + esc(best.st.code) + '">' + esc(best.st.name) + '</a> <span class="muted">' +
       fmtKm(best.d) + " km</span></td></tr>");
   }
@@ -666,7 +669,7 @@ function monthlySVG(c, m) {
   vals.forEach((v, i) => { if (v == null) { pen = false; return; } d += (pen ? "L" : "M") + x(i).toFixed(1) + " " + y(v).toFixed(1); pen = true; });
   const tips = labels.map((k, i) => (vals[i] == null ? "" : k.slice(5) + "/" + k.slice(0, 4) + ": " + num(vals[i]) +
     (lo[i] != null ? " (" + t("days") + " " + num(lo[i]) + "–" + num(hi[i]) + ")" : "")));
-  return `<div class="chart"><h3>${NAMES[c]} <span data-readout>${t("since")} ${labels[0].slice(0, 4)}</span></h3>` +
+  return `<div class="chart" id="chart-${c}"><h3>${NAMES[c]} <span data-readout>${t("since")} ${labels[0].slice(0, 4)}</span></h3>` +
     `<svg data-kind="m" viewBox="0 0 ${W} ${H}" data-n="${n}" data-l="${L}" data-r="${R}" data-w="${W}" data-tips='${esc(JSON.stringify(tips))}'>` +
     g + rangeSVG(lo, hi, x, y) + `<path d="${d}" fill="none" stroke="var(--accent)" stroke-width="1.4" stroke-linejoin="round"/></svg></div>`;
 }
@@ -819,7 +822,7 @@ function chartSVG(c, vals, t0, opt = {}) {
     const tm = new Date(t0 + i * HOUR);
     return fmtDay.format(tm) + " " + hourLabel(tm) + ": " + num(v) + (opt.raw ? " (" + t("raw") + " " + num(opt.raw[i]) + ")" : "");
   });
-  return `<div class="chart"><h3>${NAMES[c]}${opt.raw ? ' <span class="small">' + t("smoothed") + "</span>" : ""} <span data-readout>${last != null ? t("last") + " " + num(last) : t("noDataShort")}</span></h3>` +
+  return `<div class="chart" id="chart-${c}"><h3>${NAMES[c]}${opt.raw ? ' <span class="small">' + t("smoothed") + "</span>" : ""} <span data-readout>${last != null ? t("last") + " " + num(last) : t("noDataShort")}</span></h3>` +
     `<svg viewBox="0 0 ${W} ${H}" data-n="${vals.length}" data-l="${L}" data-r="${R}" data-w="${W}" data-tips='${esc(JSON.stringify(tips))}'>` +
     g + area + rawPath + `<path d="${d}" fill="none" stroke="var(--accent)" stroke-width="1.6" stroke-linejoin="round"/>` + dots +
     `<line data-cursor x1="0" x2="0" y1="${T}" y2="${H - B}" stroke="var(--muted)" visibility="hidden"/></svg></div>`;
@@ -905,9 +908,26 @@ function pickPlace(lat, lon) {
   showPick();
   drawStations();
 }
-$("nearestBody").addEventListener("click", (e) => {
-  const a = e.target.closest("a[data-code]");
-  if (a) { e.preventDefault(); select(a.dataset.code); }
+// Tapping a pollutant row jumps to its chart (switching long ranges back to 24 h, where a raised value shows best).
+async function showChart(comp) {
+  if (range > 168) { range = 24; localStorage.setItem("range", range); }
+  const st = stations.find(s => s.code === current);
+  if (st && histCache[current]) await renderCharts(st, histCache[current]);
+  const el = $("chart-" + comp);
+  if (!el) return;
+  el.scrollIntoView({ behavior: "smooth", block: "center" });
+  el.classList.remove("flash"); void el.offsetWidth; el.classList.add("flash");
+}
+$("latestBody").addEventListener("click", (e) => {
+  const tr = e.target.closest("tr[data-comp]");
+  if (tr) showChart(tr.dataset.comp);
+});
+$("nearestBody").addEventListener("click", async (e) => {
+  const tr = e.target.closest("tr[data-comp]");
+  if (!tr) return;
+  e.preventDefault();
+  if (tr.dataset.code !== current) await select(tr.dataset.code);
+  showChart(tr.dataset.comp);
 });
 $("ranges").addEventListener("click", (e) => {
   const b = e.target.closest("button[data-h]");
