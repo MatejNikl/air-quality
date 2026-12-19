@@ -231,6 +231,40 @@ def write_daily_site(archive, out_dir, today):
             json.dump({"start": first.isoformat(), "series": out}, f, separators=(",", ":"))
 
 
+def write_longterm_site(longterm_dir, archive, out_dir, today):
+    """Merge the verified historical monthly/yearly averages (archive/longterm, from
+    import_isko.py) with this year's months computed from the daily archive."""
+    os.makedirs(out_dir, exist_ok=True)
+    codes = set(archive)
+    if os.path.isdir(longterm_dir):
+        codes |= {n[:-5] for n in os.listdir(longterm_dir) if n.endswith(".json")}
+    for code in codes:
+        data = {}
+        path = os.path.join(longterm_dir, f"{code}.json")
+        if os.path.exists(path):
+            with open(path) as f:
+                data = json.load(f)
+        for comp, days in archive.get(code, {}).items():
+            d = data.setdefault(comp, {"m": {}, "y": {}})
+            by_month, by_year = {}, {}
+            for day, e in days.items():
+                by_month.setdefault(day[:7], []).append(e[0])
+                by_year.setdefault(day[:4], []).append(e[0])
+            for month, v in by_month.items():
+                if month not in d["m"] and len(v) >= 10:
+                    d["m"][month] = round(sum(v) / len(v), 1)
+            for year, v in by_year.items():
+                if year in d["y"]:
+                    continue
+                exc = sum(1 for x in v if x > 50) if comp == "PM10" else None
+                partial = year == str(today.year)
+                d["y"][year] = [round(sum(v) / len(v), 1) if len(v) >= 30 else None, exc] + ([1] if partial else [])
+            d["m"] = dict(sorted(d["m"].items()))
+            d["y"] = dict(sorted(d["y"].items()))
+        with open(os.path.join(out_dir, f"{code}.json"), "w") as f:
+            json.dump(data, f, separators=(",", ":"))
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--raw", required=True)
@@ -294,6 +328,8 @@ def main():
     # Daily averages for all complete days we have raw files for (ČHMÚ publishes ~30 min after the hour).
     archive = update_daily_archive(args.archive, args.raw, series, fetch_hours[0], now - dt.timedelta(hours=2))
     write_daily_site(archive, os.path.join(data_dir, "daily"), now.astimezone(LOCAL_TZ).date())
+    write_longterm_site(os.path.join(os.path.dirname(os.path.abspath(args.archive)), "longterm"), archive,
+                        os.path.join(data_dir, "longterm"), now.astimezone(LOCAL_TZ).date())
 
     # Drop raw files older than the window so the cache does not grow forever.
     oldest = start.strftime("%Y%m%d%H")

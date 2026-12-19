@@ -36,3 +36,11 @@ python3 -m http.server -d _site 8000
 so the page shows a new hour as soon as ČHMÚ publishes it, without waiting for the next GitHub run.
 Deploy it (Cloudflare dashboard → Workers & Pages → Create → Hello World → Edit code → paste → Deploy),
 then put its URL into `LIVE_URL` in `site/index.html`. With `LIVE_URL` empty the page works as before.
+
+## Long-term history
+
+- `archive/daily/`: daily mean/min/max per station since 2026-01-01, built from ČHMÚ's hourly files;
+  the hourly workflow commits each finished day.
+- `archive/longterm/`: verified monthly and yearly averages since each station started (as far back as 1969),
+  imported once from ČHMÚ's `historical/OpenISKO_1969_2025.zip` with `scripts/import_isko.py`.
+  Re-run the import when ČHMÚ publishes the next year's verified archive.

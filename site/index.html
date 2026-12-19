@@ -101,6 +101,7 @@
         <button type="button" data-h="744">31 d</button>
         <button type="button" data-h="2208">3 m</button>
         <button type="button" data-h="8784">1 y</button>
+        <button type="button" data-h="999999">All</button>
       </div>
     </div>
     <div id="charts"></div>
@@ -177,7 +178,17 @@ const fmtDay = new Intl.DateTimeFormat("cs-CZ", { timeZone: "Europe/Prague", day
 const fmtFull = new Intl.DateTimeFormat("cs-CZ", { timeZone: "Europe/Prague", day: "numeric", month: "numeric", hour: "2-digit", minute: "2-digit" });
 const fmtHour = new Intl.DateTimeFormat("en-GB", { timeZone: "Europe/Prague", hour: "numeric", hourCycle: "h23" });
 const HOUR = 3600e3, DAY = 24 * HOUR;
-const DAILY_FROM = 744;     // ranges longer than this (hours) use daily averages
+const DAILY_FROM = 744;
+const ALL = 999999;         // "All": monthly averages since the station started + yearly bars
+// Annual averages: legal limit (CZ/EU) and WHO 2021 guideline, for the yearly bars.
+const ANNUAL = {
+  PM10:  { limit: 40, who: 15, exc: "days over 50 (35 allowed)" },
+  PM2_5: { limit: 20, who: 5 },
+  NO2:   { limit: 40, who: 10, exc: "hours over 200 (18 allowed)" },
+  SO2:   { exc: "days over 125 (3 allowed)" },
+  O3:    { exc: "days over 120 (8 h)" },
+};
+const longCache = {};     // ranges longer than this (hours) use daily averages
 const fmtMonth = new Intl.DateTimeFormat("cs-CZ", { timeZone: "UTC", day: "numeric", month: "numeric" });
 const fmtDate = new Intl.DateTimeFormat("cs-CZ", { timeZone: "UTC", day: "numeric", month: "numeric", year: "numeric" });
 const dailyCache = {};
@@ -435,6 +446,7 @@ function niceMax(v) {
 
 async function renderCharts(st, h) {
   document.querySelectorAll("#ranges button").forEach(b => b.classList.toggle("on", Number(b.dataset.h) === range));
+  if (range >= ALL) return renderLongterm(st);
   if (range > DAILY_FROM) return renderDaily(st);
   const start = Date.parse(h.start);
   const out = [];
@@ -459,7 +471,7 @@ async function renderDaily(st) {
     $("charts").innerHTML = '<p class="muted">No daily history for this station yet.</p>';
     return;
   }
-  if (current !== code || range <= DAILY_FROM) return;
+  if (current !== code || range <= DAILY_FROM || range >= ALL) return;
   const days = Math.round(range / 24);
   const start = Date.parse(d.start + "T00:00:00Z");
   const out = [];
@@ -476,6 +488,111 @@ async function renderDaily(st) {
   $("charts").innerHTML = (out.join("") || '<p class="muted">No daily history for this station yet.</p>') +
     '<p class="muted small">Daily averages; the shaded area spans each day\'s lowest to highest hour. Colour bands are for hourly values, so treat them as a rough guide here.</p>';
   $("charts").querySelectorAll("svg").forEach(attachHover);
+}
+
+async function renderLongterm(st) {
+  const code = st.code;
+  let d;
+  try {
+    d = longCache[code] || (longCache[code] = await getJSON("data/longterm/" + code + ".json"));
+  } catch (e) {
+    $("charts").innerHTML = '<p class="muted">No long-term history for this station.</p>';
+    return;
+  }
+  if (current !== code || range < ALL) return;
+  const out = [];
+  for (const c of Object.keys(NAMES)) {
+    const s = d[c];
+    if (!s || !Object.keys(s.m).length) continue;
+    out.push(monthlySVG(c, s.m) + yearlySVG(c, s.y));
+  }
+  $("charts").innerHTML = (out.join("") || '<p class="muted">No long-term history for this station.</p>') +
+    '<p class="muted small">Line: monthly averages (verified ČHMÚ data up to last year, then this station\'s live data). ' +
+    'Bars: yearly averages; red = above the legal annual limit, yellow = above the WHO guideline, green = below both. ' +
+    'The current year is still in progress.</p>';
+  $("charts").querySelectorAll("svg[data-kind]").forEach(attachSimpleHover);
+}
+
+function monthlySVG(c, m) {
+  const keys = Object.keys(m);
+  // continuous month axis from the first to the last month
+  const [y0, m0] = keys[0].split("-").map(Number), [y1, m1] = keys[keys.length - 1].split("-").map(Number);
+  const n = (y1 - y0) * 12 + (m1 - m0) + 1;
+  const labels = [], vals = [];
+  for (let i = 0; i < n; i++) {
+    const yy = y0 + Math.floor((m0 - 1 + i) / 12), mm = ((m0 - 1 + i) % 12) + 1;
+    const k = yy + "-" + String(mm).padStart(2, "0");
+    labels.push(k); vals.push(m[k] ?? null);
+  }
+  const W = chartWidth(), H = 130, L = 30, R = 4, T = 8, B = 18;
+  const max = niceMax(Math.max(...vals.filter(v => v != null), 1));
+  const x = (i) => L + (i / Math.max(1, n - 1)) * (W - L - R);
+  const y = (v) => T + (1 - v / max) * (H - T - B);
+  let g = gridY(max, y, L, W, R);
+  const every = n > 300 ? 10 : n > 120 ? 5 : n > 48 ? 2 : 1;
+  labels.forEach((k, i) => {
+    if (!k.endsWith("-01") || Number(k.slice(0, 4)) % every) return;
+    const xx = x(i).toFixed(1);
+    g += `<line x1="${xx}" x2="${xx}" y1="${T}" y2="${H - B}" stroke="var(--grid)"/><text x="${xx}" y="${H - 6}" text-anchor="middle">${k.slice(0, 4)}</text>`;
+  });
+  let d = "", pen = false;
+  vals.forEach((v, i) => { if (v == null) { pen = false; return; } d += (pen ? "L" : "M") + x(i).toFixed(1) + " " + y(v).toFixed(1); pen = true; });
+  const tips = labels.map((k, i) => (vals[i] == null ? "" : k.slice(5) + "/" + k.slice(0, 4) + ": " + num(vals[i])));
+  return `<div class="chart"><h3>${NAMES[c]} <span data-readout>since ${labels[0].slice(0, 4)}</span></h3>` +
+    `<svg data-kind="m" viewBox="0 0 ${W} ${H}" data-n="${n}" data-l="${L}" data-r="${R}" data-w="${W}" data-tips='${JSON.stringify(tips)}'>` +
+    g + `<path d="${d}" fill="none" stroke="var(--accent)" stroke-width="1.4" stroke-linejoin="round"/></svg></div>`;
+}
+
+function yearlySVG(c, yv) {
+  const years = Object.keys(yv).filter(k => yv[k][0] != null);
+  if (!years.length) return "";
+  const a = ANNUAL[c] || {};
+  const W = chartWidth(), H = 90, L = 30, R = 4, T = 6, B = 16;
+  const vals = years.map(k => yv[k][0]);
+  const max = niceMax(Math.max(...vals, a.limit || 0, 1));
+  const n = years.length, bw = (W - L - R) / n;
+  const y = (v) => T + (1 - v / max) * (H - T - B);
+  let g = gridY(max, y, L, W, R, 2);
+  years.forEach((k, i) => {
+    const v = vals[i];
+    const col = a.limit && v > a.limit ? "#ff5050" : a.who && v > a.who ? "#f0e641" : a.who ? "#50ccaa" : "var(--accent)";
+    const partial = yv[k][2] ? ' opacity="0.45"' : "";
+    g += `<rect x="${(L + i * bw + bw * 0.12).toFixed(1)}" width="${(bw * 0.76).toFixed(1)}" y="${y(v).toFixed(1)}" height="${(y(0) - y(v)).toFixed(1)}" fill="${col}"${partial}/>`;
+    const every = n > 30 ? 10 : n > 12 ? 5 : n > 6 ? 2 : 1;
+    if (Number(k) % every === 0 || n <= 6) g += `<text x="${(L + (i + 0.5) * bw).toFixed(1)}" y="${H - 4}" text-anchor="middle">${k}</text>`;
+  });
+  if (a.limit) g += `<line x1="${L}" x2="${W - R}" y1="${y(a.limit)}" y2="${y(a.limit)}" stroke="#ff5050" stroke-dasharray="4 3"/>`;
+  if (a.who && a.who < max) g += `<line x1="${L}" x2="${W - R}" y1="${y(a.who)}" y2="${y(a.who)}" stroke="#b8a800" stroke-dasharray="2 3"/>`;
+  const tips = years.map((k, i) => k + (yv[k][2] ? " (so far)" : "") + ": " + num(vals[i]) +
+    (yv[k][1] != null && a.exc ? " · " + yv[k][1] + " " + a.exc : ""));
+  const legend = [a.limit ? "limit " + a.limit : "", a.who ? "WHO " + a.who : ""].filter(Boolean).join(" · ");
+  return `<div class="chart" style="margin-top:-8px"><h3><span>Yearly average${legend ? " (" + legend + ")" : ""}</span> <span data-readout>tap a bar</span></h3>` +
+    `<svg data-kind="y" viewBox="0 0 ${W} ${H}" data-n="${n}" data-l="${L}" data-r="${R}" data-w="${W}" data-tips='${JSON.stringify(tips)}'>${g}</svg></div>`;
+}
+
+function gridY(max, y, L, W, R, nt = 4) {
+  let g = "";
+  for (let k = 0; k <= nt; k++) {
+    const v = (max * k) / nt, yy = y(v).toFixed(1);
+    g += `<line x1="${L}" x2="${W - R}" y1="${yy}" y2="${yy}" stroke="var(--grid)"/><text x="${L - 4}" y="${+yy + 4}" text-anchor="end">${+v.toFixed(1)}</text>`;
+  }
+  return g;
+}
+
+function attachSimpleHover(svg) {
+  const tips = JSON.parse(svg.dataset.tips), n = +svg.dataset.n, W = +svg.dataset.w, L = +svg.dataset.l, R = +svg.dataset.r;
+  const bars = svg.dataset.kind === "y";
+  const readout = svg.parentElement.querySelector("[data-readout]"), orig = readout.textContent;
+  const move = (e) => {
+    const box = svg.getBoundingClientRect();
+    const px = ((e.clientX - box.left) / box.width) * W;
+    const f = (px - L) / (W - L - R);
+    const i = bars ? Math.floor(f * n) : Math.round(f * (n - 1));
+    if (i >= 0 && i < n && tips[i]) readout.textContent = tips[i];
+  };
+  svg.addEventListener("pointermove", move);
+  svg.addEventListener("pointerdown", move);
+  svg.addEventListener("pointerleave", () => { readout.textContent = orig; });
 }
 
 function chartWidth() { return Math.max(300, Math.round($("charts").clientWidth || 600)); }
