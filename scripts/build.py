@@ -36,6 +36,8 @@ VALID_VALUE_TYPES = {8, 9, 10, 11}
 REFRESH_HOURS = 3
 COMPONENT_ORDER = ["PM10", "PM2_5", "NO2", "NOx", "O3", "SO2", "CO"]
 
+COMMUNITY_URL = "https://data.sensor.community/static/v2/data.{period}.json"
+
 UA = "air-quality-page/1.0 (+https://github.com/MatejNikl/air-quality)"
 
 
@@ -110,6 +112,45 @@ def load_stations(meta):
             "comps": [c for c in COMPONENT_ORDER if c in comps],
         })
     return stations, series
+
+
+def build_community(path):
+    """Write 1 h and 24 h PM averages of outdoor sensor.community sensors in Czechia.
+
+    The page fetches the live 5-minute values itself (that API allows browser access);
+    the averages only exist in large worldwide files, so they are cut down here.
+    """
+    sensors = {}
+    for period in ("1h", "24h"):
+        try:
+            body = fetch(COMMUNITY_URL.format(period=period))
+        except RuntimeError as e:
+            print(f"community {period}: {e}", file=sys.stderr)
+            continue
+        for r in json.loads(body or b"[]"):
+            loc = r.get("location") or {}
+            if loc.get("country") != "CZ" or loc.get("indoor"):
+                continue
+            vals = {}
+            for v in r.get("sensordatavalues") or []:
+                if v.get("value_type") in ("P1", "P2"):
+                    try:
+                        vals[v["value_type"]] = round(float(v["value"]), 1)
+                    except (TypeError, ValueError):
+                        pass
+            if "P2" not in vals:
+                continue
+            sid = str(r["sensor"]["id"])
+            s = sensors.setdefault(sid, {
+                "lat": round(float(loc["latitude"]), 5),
+                "lon": round(float(loc["longitude"]), 5),
+                "type": r["sensor"]["sensor_type"]["name"],
+            })
+            s[period] = vals
+    generated = dt.datetime.now(dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+    with open(path, "w") as f:
+        json.dump({"generated": generated, "sensors": sensors}, f, separators=(",", ":"))
+    print(f"community sensors: {len(sensors)}", file=sys.stderr)
 
 
 def main():
@@ -219,6 +260,8 @@ def main():
                   ensure_ascii=False, separators=(",", ":"))
     with open(os.path.join(data_dir, "latest.json"), "w") as f:
         json.dump({"generated": generated, "latest": latest}, f, separators=(",", ":"))
+
+    build_community(os.path.join(data_dir, "community.json"))
 
     print(f"stations: {len(stations)}, hours: {len(hours)}, downloaded: {downloaded}, "
           f"stations with data: {len(latest)}", file=sys.stderr)

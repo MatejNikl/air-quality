@@ -40,6 +40,8 @@
   td.num { text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
   .val { font-size: 1.15rem; font-weight: 600; }
   .bad { color: var(--bad); }
+  .up { color: var(--bad); font-weight: 600; }
+  .small { font-size: .8rem; }
   .chart { margin: 10px 0 18px; }
   .chart h3 { font-size: .9rem; margin: 0 0 2px; display: flex; justify-content: space-between; gap: 8px; }
   .chart h3 span { font-weight: 400; color: var(--muted); font-variant-numeric: tabular-nums; }
@@ -80,6 +82,15 @@
     </table>
   </section>
 
+  <section class="card" id="communityCard" hidden>
+    <h2>Community sensors nearby <span class="muted" style="font-weight:400">· live, approximate</span></h2>
+    <table>
+      <thead><tr><th>Sensor</th><th class="num">PM2.5 now</th><th class="num">1 h avg</th><th class="num">24 h avg</th></tr></thead>
+      <tbody id="communityBody"></tbody>
+    </table>
+    <div class="muted" id="communityNote" style="margin-top:6px"></div>
+  </section>
+
   <section class="card">
     <div class="row" style="justify-content:space-between">
       <h2 style="margin:0">History</h2>
@@ -97,6 +108,8 @@
     Hourly averages measured by ČHMÚ stations, unverified operational data.
     Source: <a href="https://opendata.chmi.cz/air_quality/">ČHMÚ open data</a> (CC BY 4.0).
     Times are local. Values in µg/m³.
+    Community sensors: <a href="https://sensor.community">sensor.community</a> (ODbL), low-cost devices,
+    useful for spotting changes rather than exact values.
     <a href="https://github.com/MatejNikl/air-quality">Source code</a>.
   </footer>
 </main>
@@ -214,6 +227,7 @@ async function select(code) {
   $("stationInfo").textContent = [st.region, st.type, st.alt, here ? km(here, st).toFixed(1).replace(".", ",") + " km from you" : null]
     .filter(Boolean).join(" · ");
   renderNearest();
+  renderCommunity(here || st);
   $("latestBody").innerHTML = '<tr><td colspan="4" class="muted">Loading…</td></tr>';
   let h;
   try {
@@ -269,6 +283,62 @@ function renderNearest() {
   }
   $("nearestBody").innerHTML = rows.join("");
   $("nearestCard").hidden = false;
+}
+
+// ---- sensor.community: live 5-min values fetched directly, 1 h / 24 h averages from our build ----
+let communityAvg = null, communityReq = 0;
+const COMMUNITY_KM = 3;
+
+async function renderCommunity(pos) {
+  const req = ++communityReq;
+  $("communityCard").hidden = false;
+  $("communityBody").innerHTML = '<tr><td colspan="4" class="muted">Loading…</td></tr>';
+  $("communityNote").textContent = "";
+  let live;
+  try {
+    const [l, a] = await Promise.all([
+      getJSON(`https://data.sensor.community/airrohr/v1/filter/area=${pos.lat.toFixed(4)},${pos.lon.toFixed(4)},${COMMUNITY_KM}`),
+      communityAvg ? Promise.resolve(communityAvg) : getJSON("data/community.json").catch(() => ({ sensors: {} })),
+    ]);
+    live = l; communityAvg = a;
+  } catch (e) {
+    if (req === communityReq) $("communityBody").innerHTML = '<tr><td colspan="4" class="err">Could not load community sensors.</td></tr>';
+    return;
+  }
+  if (req !== communityReq) return;
+  // newest reading per outdoor PM sensor
+  const byId = {};
+  for (const r of live) {
+    if (r.location.indoor) continue;
+    const v = {};
+    for (const x of r.sensordatavalues) if (x.value_type === "P1" || x.value_type === "P2") v[x.value_type] = parseFloat(x.value);
+    if (v.P2 == null) continue;
+    const id = String(r.sensor.id);
+    if (byId[id] && byId[id].t >= r.timestamp) continue;
+    byId[id] = { id, t: r.timestamp, now: v, type: r.sensor.sensor_type.name,
+                 lat: parseFloat(r.location.latitude), lon: parseFloat(r.location.longitude) };
+  }
+  const list = Object.values(byId).map(s => ({ ...s, d: km(pos, s), avg: communityAvg.sensors[s.id] || {} }))
+    .sort((a, b) => a.d - b.d).slice(0, 6);
+  if (!list.length) {
+    $("communityBody").innerHTML = `<tr><td colspan="4" class="muted">No outdoor sensors reporting within ${COMMUNITY_KM} km.</td></tr>`;
+    return;
+  }
+  $("communityBody").innerHTML = list.map(s => {
+    const now = s.now.P2, a1 = s.avg["1h"]?.P2, a24 = s.avg["24h"]?.P2;
+    const broken = now === 0 && !a24;
+    // flag a clear rise against the sensor's own 24 h baseline
+    const rising = a24 != null && now >= 10 && now > a24 * 1.5 && now - a24 >= 8;
+    const map = `https://maps.sensor.community/#16/${s.lat}/${s.lon}`;
+    return `<tr><td><a href="${map}" target="_blank" rel="noopener">${s.type} #${s.id}</a><br><span class="muted small">${s.d.toFixed(1).replace(".", ",")} km</span></td>` +
+      `<td class="num"><span class="val${rising ? " up" : ""}">${broken ? "?" : num(now)}${rising ? " ↑" : ""}</span>` +
+      (s.now.P1 != null ? `<br><span class="muted small">PM10 ${num(s.now.P1)}</span>` : "") + "</td>" +
+      `<td class="num">${num(a1)}</td><td class="num">${num(a24)}</td></tr>`;
+  }).join("");
+  const newest = list.map(s => s.t).sort().pop();
+  const t = new Date(newest.replace(" ", "T") + "Z");
+  $("communityNote").textContent = `Within ${COMMUNITY_KM} km of ${here ? "you" : "the station"}. "Now" = 5-minute reading, last at ${fmtTime.format(t)}. ` +
+    "Cheap sensors can be off by 2–3× and read high in fog; compare each with its own averages. ↑ = clearly above its 24 h average.";
 }
 
 function niceMax(v) {
