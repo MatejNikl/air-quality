@@ -330,28 +330,44 @@ async function select(code) {
   renderCharts(st, h);
 }
 
+// Noisy hourly PM series (flagged by the build) are shown as a trailing 3-hour average.
+const isNoisy = (st, c) => (st.noisy || []).includes(c);
+function smooth3(arr) {
+  return arr.map((_, i) => {
+    const w = arr.slice(Math.max(0, i - 2), i + 1).filter(v => v != null);
+    return w.length >= 2 && arr[i] != null ? w.reduce((a, b) => a + b, 0) / w.length : null;
+  });
+}
+
 function avg(arr) { const v = arr.filter(x => x != null); return v.length >= arr.length * 0.75 ? v.reduce((a, b) => a + b, 0) / v.length : null; }
 
 function renderLatest(st, h) {
   const rows = [];
   let oldest = null, worst = null;
   for (const c of st.comps) {
-    const l = latest[st.code]?.[c];
+    let l = latest[st.code]?.[c];
     const series = h.series[c] || [];
     const a24 = avg(series.slice(-24));
+    const noisy = isNoisy(st, c);
+    if (l && noisy) {
+      const i = Math.round((Date.parse(l.t) - Date.parse(h.start)) / HOUR);
+      const sm = smooth3(series.slice(Math.max(0, i - 2), i + 1)).pop();
+      if (sm != null) l = { ...l, v: sm };
+    }
     const lim = LIMITS[c];
     const stale = l && !isFresh(l.t);
     if (l && !stale && (!oldest || l.t < oldest)) oldest = l.t;
     const lv = l && !stale ? level(c, l.v) : null;
     if (lv != null && (!worst || lv > worst.lv)) worst = { lv, c, v: l.v };
     rows.push("<tr><td><b>" + NAMES[c] + "</b>" + (lim ? '<br><span class="muted small">limit ' + lim + "</span>" : "") + "</td>" +
-      '<td class="num">' + (l ? pill(c, l.v) : "–") +
+      '<td class="num">' + (l ? pill(c, l.v) : "–") + (noisy ? '<br><span class="muted small">3 h avg*</span>' : "") +
       (stale ? '<br><span class="muted small">' + fmtFull.format(new Date(l.t)) + "</span>" : "") + "</td>" +
       '<td class="num">' + num(a24) + "</td>" +
       "<td>" + (lv != null ? LEVELS[lv].name : '<span class="muted small">' + (BANDS[c] ? "" : "not rated") + "</span>") + "</td></tr>");
   }
   $("latestBody").innerHTML = rows.join("") || '<tr><td colspan="4" class="muted">No data</td></tr>';
-  $("latestNote").textContent = oldest ? "Last hour = average over " + hourLabel(oldest) + ". Values in µg/m³. Colours: European Air Quality Index (EEA)." : "No recent data from this station.";
+  $("latestNote").textContent = (oldest ? "Last hour = average over " + hourLabel(oldest) + ". Values in µg/m³. Colours: European Air Quality Index (EEA)." : "No recent data from this station.") +
+    (st.comps.some(c => isNoisy(st, c)) ? " * This station's hourly PM readings are very noisy, so a 3-hour average is shown instead." : "");
   if (worst) {
     const L = LEVELS[worst.lv];
     $("summary").innerHTML = `<div class="summary" style="background:${L.bg};color:${L.fg}"><b>${L.name}</b> · worst is ${NAMES[worst.c]}<br>${L.advice}</div>`;
@@ -366,7 +382,7 @@ function renderNearest() {
     let best = null;
     for (const st of stations) {
       const l = latest[st.code]?.[c];
-      if (!l || !isFresh(l.t)) continue;
+      if (!l || !isFresh(l.t) || isNoisy(st, c)) continue;   // prefer a station with reliable hourly values
       const d = km(here, st);
       if (!best || d < best.d) best = { st, d, l };
     }
@@ -457,7 +473,10 @@ async function renderCharts(st, h) {
     const from = Math.max(0, n - range);
     const vals = all.slice(from);
     const t0 = start + from * HOUR;
-    out.push(chartSVG(c, vals, t0));
+    if (isNoisy(st, c)) {
+      const sm = smooth3(all.slice(Math.max(0, from - 2))).slice(from - Math.max(0, from - 2));
+      out.push(chartSVG(c, sm, t0, { raw: vals }));
+    } else out.push(chartSVG(c, vals, t0));
   }
   $("charts").innerHTML = out.join("") || '<p class="muted">No history.</p>';
   $("charts").querySelectorAll("svg").forEach(attachHover);
@@ -617,7 +636,7 @@ function chartSVG(c, vals, t0, opt = {}) {
   const W = chartWidth(), H = 140, L = 30, R = 4, T = 8, B = 18;
   const present = vals.filter(v => v != null);
   // daily view: scale to the averages (with headroom) so single spiky hours don't flatten the line
-  const max = niceMax(opt.hi ? Math.max(...present, 1) * 1.6 : Math.max(...present, 1));
+  const max = niceMax(opt.hi ? Math.max(...present, 1) * 1.6 : Math.max(...present, ...(opt.raw || []).filter(v => v != null), 1));
   const clampY = (v) => y(Math.min(v, max));
   const x = (i) => L + (i / Math.max(1, vals.length - 1)) * (W - L - R);
   const y = (v) => T + (1 - v / max) * (H - T - B);
@@ -635,6 +654,12 @@ function chartSVG(c, vals, t0, opt = {}) {
     };
     vals.forEach((v, i) => { if (opt.lo[i] == null || opt.hi[i] == null) flush(); else run.push(i); });
     flush();
+  }
+  let rawPath = "";
+  if (opt.raw) {
+    let pen2 = false;
+    opt.raw.forEach((v, i) => { if (v == null) { pen2 = false; return; } rawPath += (pen2 ? "L" : "M") + x(i).toFixed(1) + " " + y(v).toFixed(1); pen2 = true; });
+    rawPath = `<path d="${rawPath}" fill="none" stroke="var(--muted)" stroke-width="1" opacity="0.45"/>`;
   }
   let d = "", pen = false, dots = "";
   vals.forEach((v, i) => {
@@ -681,11 +706,11 @@ function chartSVG(c, vals, t0, opt = {}) {
   const tips = vals.map((v, i) => {
     if (daily) return fmtDate.format(new Date(t0 + i * DAY)) + ": " + num(v) + (opt.lo[i] != null ? " (" + num(opt.lo[i]) + "–" + num(opt.hi[i]) + ")" : "");
     const t = new Date(t0 + i * HOUR);
-    return fmtDay.format(t) + " " + hourLabel(t) + ": " + num(v);
+    return fmtDay.format(t) + " " + hourLabel(t) + ": " + num(v) + (opt.raw ? " (raw " + num(opt.raw[i]) + ")" : "");
   });
-  return `<div class="chart"><h3>${NAMES[c]} <span data-readout>${last != null ? "last " + num(last) : "no data"}</span></h3>` +
+  return `<div class="chart"><h3>${NAMES[c]}${opt.raw ? ' <span class="small">3 h avg, raw in grey</span>' : ""} <span data-readout>${last != null ? "last " + num(last) : "no data"}</span></h3>` +
     `<svg viewBox="0 0 ${W} ${H}" data-n="${vals.length}" data-l="${L}" data-r="${R}" data-w="${W}" data-tips='${esc(JSON.stringify(tips))}'>` +
-    g + area + `<path d="${d}" fill="none" stroke="var(--accent)" stroke-width="1.6" stroke-linejoin="round"/>` + dots +
+    g + area + rawPath + `<path d="${d}" fill="none" stroke="var(--accent)" stroke-width="1.6" stroke-linejoin="round"/>` + dots +
     `<line data-cursor x1="0" x2="0" y1="${T}" y2="${H - B}" stroke="var(--muted)" visibility="hidden"/></svg></div>`;
 }
 

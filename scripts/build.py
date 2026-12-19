@@ -121,6 +121,26 @@ def load_stations(meta):
     return stations, series
 
 
+# Hourly PM from some instruments is mostly noise (it only averages out over a day). Real pollution
+# changes gradually, so its hour-to-hour (lag-1) correlation is high (typically ~0.8 for PM, ~0.9 for NO2);
+# below this threshold over the last two weeks, the page smooths the series with a 3-hour average.
+NOISE_COMPONENTS = ("PM10", "PM2_5")
+NOISE_MIN_CORRELATION = 0.6
+NOISE_WINDOW_HOURS = 14 * 24
+
+
+def lag1_correlation(values):
+    """Pearson correlation between consecutive hours, or None if too little data."""
+    pairs = [(a, b) for a, b in zip(values, values[1:]) if a is not None and b is not None]
+    if len(pairs) < 100:
+        return None
+    xs, ys = [p[0] for p in pairs], [p[1] for p in pairs]
+    mx, my = sum(xs) / len(xs), sum(ys) / len(ys)
+    cov = sum((x - mx) * (y - my) for x, y in pairs)
+    vx, vy = sum((x - mx) ** 2 for x in xs), sum((y - my) ** 2 for y in ys)
+    return cov / (vx * vy) ** 0.5 if vx and vy else None
+
+
 def build_community(path):
     """Write 1 h and 24 h PM averages of outdoor sensor.community sensors in Czechia.
 
@@ -368,6 +388,10 @@ def main():
         for comp in st["comps"]:
             vals = comps.get(comp, {})
             out[comp] = [vals.get(i) for i in range(len(hours))]
+            if comp in NOISE_COMPONENTS:
+                r = lag1_correlation(out[comp][-NOISE_WINDOW_HOURS:])
+                if r is not None and r < NOISE_MIN_CORRELATION:
+                    st.setdefault("noisy", []).append(comp)
             if vals:
                 last = max(vals)
                 latest.setdefault(code, {})[comp] = {
