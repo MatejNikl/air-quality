@@ -536,7 +536,8 @@ async function renderLongterm(st) {
     out.push(monthlySVG(c, s.m) + yearlySVG(c, s.y));
   }
   $("charts").innerHTML = (out.join("") || '<p class="muted">No long-term history for this station.</p>') +
-    '<p class="muted small">Line: monthly averages (verified ČHMÚ data up to last year, then this station\'s live data). ' +
+    '<p class="muted small">Line: monthly averages (verified ČHMÚ data up to last year, then this station\'s live data); ' +
+    'colour bands are the hourly index levels, so a monthly average sits lower than the hours behind it. ' +
     'Bars: yearly averages; red = above the legal annual limit (red dashed line), yellow = above the WHO guideline (yellow dashed line), green = below both. ' +
     'Tapping a bar also shows how often the short-term limit was exceeded that year (PM10: 35 days a year allowed). The current year is still in progress.</p>';
   $("charts").querySelectorAll("svg").forEach(attachHover);
@@ -557,7 +558,7 @@ function monthlySVG(c, m) {
   const max = niceMax(Math.max(...vals.filter(v => v != null), 1));
   const x = (i) => L + (i / Math.max(1, n - 1)) * (W - L - R);
   const y = (v) => T + (1 - v / max) * (H - T - B);
-  let g = gridY(max, y, L, W, R);
+  let g = bandsSVG(c, max, y, L, W, R) + gridY(max, y, L, W, R);
   const every = n > 300 ? 10 : n > 120 ? 5 : n > 48 ? 2 : 1;
   labels.forEach((k, i) => {
     if (!k.endsWith("-01") || Number(k.slice(0, 4)) % every) return;
@@ -597,6 +598,18 @@ function yearlySVG(c, yv) {
   const legend = [a.limit ? "limit " + a.limit : "", a.who ? "WHO " + a.who : ""].filter(Boolean).join(" · ");
   return `<div class="chart" style="margin-top:-8px"><h3><span>Yearly avg</span> <span data-readout>${legend || "tap a bar"}</span></h3>` +
     `<svg data-kind="y" viewBox="0 0 ${W} ${H}" data-n="${n}" data-l="${L}" data-r="${R}" data-w="${W}" data-tips='${esc(JSON.stringify(tips))}'>${g}</svg></div>`;
+}
+
+// faint colour bands of the European Air Quality Index behind a line chart
+function bandsSVG(c, max, y, L, W, R) {
+  let out = "", lo = 0;
+  (BANDS[c] || []).concat(BANDS[c] ? [Infinity] : []).forEach((hi, i) => {
+    if (lo >= max) return;
+    const top = Math.min(hi, max);
+    out += `<rect x="${L}" width="${W - L - R}" y="${y(top).toFixed(1)}" height="${(y(lo) - y(top)).toFixed(1)}" fill="${LEVELS[i].bg}" opacity="0.22"/>`;
+    lo = hi;
+  });
+  return out;
 }
 
 // horizontal grid lines with round labels (tick count chosen to divide the nice maximum evenly)
@@ -699,18 +712,7 @@ function chartSVG(c, vals, t0, opt = {}) {
     g += `<line x1="${xx}" x2="${xx}" y1="${T}" y2="${H - B}" stroke="var(--grid)"/>`;
     g += `<text x="${xx}" y="${H - 6}" text-anchor="middle">${hh === 0 ? fmtDay.format(t) : hh + ":00"}</text>`;
   }
-  // faint colour bands of the European Air Quality Index behind the line
-  let bands = "";
-  if (BANDS[c]) {
-    let lo = 0;
-    BANDS[c].concat([Infinity]).forEach((hi, i) => {
-      if (lo >= max) return;
-      const top = Math.min(hi, max);
-      bands += `<rect x="${L}" width="${W - L - R}" y="${y(top).toFixed(1)}" height="${(y(lo) - y(top)).toFixed(1)}" fill="${LEVELS[i].bg}" opacity="0.22"/>`;
-      lo = hi;
-    });
-  }
-  g = bands + g;
+  g = bandsSVG(c, max, y, L, W, R) + g;
   const last = [...vals].reverse().find(v => v != null);
   const tips = vals.map((v, i) => {
     if (daily) return fmtDate.format(new Date(t0 + i * DAY)) + ": " + num(v) + (opt.lo[i] != null ? " (" + num(opt.lo[i]) + "–" + num(opt.hi[i]) + ")" : "");
