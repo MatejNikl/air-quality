@@ -1,0 +1,387 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Air quality near me</title>
+<meta name="description" content="Raw hourly air quality measurements from ČHMÚ stations near you">
+<meta name="theme-color" content="#0f172a">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="icon-192.png">
+<style>
+  :root {
+    --bg: #f8fafc; --card: #fff; --text: #0f172a; --muted: #64748b; --line: #e2e8f0;
+    --accent: #2563eb; --bad: #dc2626; --grid: #eef2f7;
+    color-scheme: light dark;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg: #0b1120; --card: #111827; --text: #e5e7eb; --muted: #94a3b8; --line: #1f2937;
+            --accent: #60a5fa; --bad: #f87171; --grid: #1a2333; }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; font: 16px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+         background: var(--bg); color: var(--text); }
+  main { max-width: 760px; margin: 0 auto; padding: 16px 14px 40px; }
+  h1 { font-size: 1.25rem; margin: 4px 0 2px; }
+  h2 { font-size: 1rem; margin: 0 0 8px; }
+  .muted { color: var(--muted); font-size: .875rem; }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 14px; margin: 12px 0; }
+  .row { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+  select, button { font: inherit; color: inherit; background: var(--card); border: 1px solid var(--line);
+                   border-radius: 8px; padding: 6px 10px; }
+  select { flex: 1 1 240px; min-width: 0; }
+  button { cursor: pointer; }
+  button.on { background: var(--accent); color: #fff; border-color: var(--accent); }
+  table { width: 100%; border-collapse: collapse; }
+  th.num { text-align: right; }
+  th, td { text-align: left; padding: 6px 4px; border-bottom: 1px solid var(--line); vertical-align: top; }
+  th { font-weight: 600; font-size: .8rem; color: var(--muted); }
+  td.num { text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
+  .val { font-size: 1.15rem; font-weight: 600; }
+  .bad { color: var(--bad); }
+  .chart { margin: 10px 0 18px; }
+  .chart h3 { font-size: .9rem; margin: 0 0 2px; display: flex; justify-content: space-between; gap: 8px; }
+  .chart h3 span { font-weight: 400; color: var(--muted); font-variant-numeric: tabular-nums; }
+  svg { width: 100%; height: auto; display: block; touch-action: pan-y; }
+  svg text { fill: var(--muted); font-size: 11px; }
+  .err { color: var(--bad); }
+  a { color: var(--accent); }
+  footer { margin-top: 24px; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Air quality near me</h1>
+  <div class="muted" id="status">Loading…</div>
+
+  <section class="card">
+    <div class="row">
+      <select id="station" aria-label="Station"></select>
+      <button id="locate" type="button" title="Find the nearest station">📍 Nearest</button>
+    </div>
+    <div class="muted" id="stationInfo" style="margin-top:8px"></div>
+  </section>
+
+  <section class="card">
+    <h2>Latest measurements</h2>
+    <table>
+      <thead><tr><th>Pollutant</th><th class="num">Last hour</th><th class="num">24 h avg</th><th>Limit</th></tr></thead>
+      <tbody id="latestBody"></tbody>
+    </table>
+    <div class="muted" id="latestNote" style="margin-top:6px"></div>
+  </section>
+
+  <section class="card" id="nearestCard" hidden>
+    <h2>Nearest station for each pollutant</h2>
+    <table>
+      <thead><tr><th>Pollutant</th><th class="num">Last hour</th><th>Station</th></tr></thead>
+      <tbody id="nearestBody"></tbody>
+    </table>
+  </section>
+
+  <section class="card">
+    <div class="row" style="justify-content:space-between">
+      <h2 style="margin:0">History</h2>
+      <div class="row" id="ranges">
+        <button type="button" data-h="24">24 h</button>
+        <button type="button" data-h="72">3 d</button>
+        <button type="button" data-h="168">7 d</button>
+        <button type="button" data-h="744">31 d</button>
+      </div>
+    </div>
+    <div id="charts"></div>
+  </section>
+
+  <footer class="muted">
+    Hourly averages measured by ČHMÚ stations, unverified operational data.
+    Source: <a href="https://opendata.chmi.cz/air_quality/">ČHMÚ open data</a> (CC BY 4.0).
+    Times are local. Values in µg/m³.
+    <a href="https://github.com/MatejNikl/air-quality">Source code</a>.
+  </footer>
+</main>
+
+<script>
+"use strict";
+const NAMES = { PM10: "PM10", PM2_5: "PM2.5", NO2: "NO₂", NOx: "NOₓ", O3: "O₃", SO2: "SO₂", CO: "CO" };
+// Czech/EU legal limits (Act 201/2012 Coll., Annex 1). "hourly" ones are compared with the last hour,
+// "daily" ones with the 24 h average; the rest are shown for context only.
+const LIMITS = {
+  PM10:  { v: 50,    kind: "daily",  text: "50 (24 h avg)" },
+  PM2_5: { v: 20,    kind: "annual", text: "20 (annual avg)" },
+  NO2:   { v: 200,   kind: "hourly", text: "200 (1 h)" },
+  SO2:   { v: 350,   kind: "hourly", text: "350 (1 h)" },
+  O3:    { v: 180,   kind: "hourly", text: "180 (1 h info threshold)" },
+  CO:    { v: 10000, kind: "8h",     text: "10 000 (8 h avg)" },
+};
+const STALE_HOURS = 3;
+
+const $ = (id) => document.getElementById(id);
+const fmtTime = new Intl.DateTimeFormat("cs-CZ", { timeZone: "Europe/Prague", hour: "2-digit", minute: "2-digit" });
+const fmtDay = new Intl.DateTimeFormat("cs-CZ", { timeZone: "Europe/Prague", day: "numeric", month: "numeric" });
+const fmtFull = new Intl.DateTimeFormat("cs-CZ", { timeZone: "Europe/Prague", day: "numeric", month: "numeric", hour: "2-digit", minute: "2-digit" });
+const HOUR = 3600e3;
+
+let stations = [], latest = {}, units = {}, generated = null;
+let here = null;            // {lat, lon}
+let current = null;         // selected station code
+let range = Number(localStorage.getItem("range") || 72);
+const histCache = {};
+
+function km(a, b) {
+  const R = 6371, r = Math.PI / 180;
+  const dLat = (b.lat - a.lat) * r, dLon = (b.lon - a.lon) * r;
+  const x = Math.sin(dLat / 2) ** 2 + Math.cos(a.lat * r) * Math.cos(b.lat * r) * Math.sin(dLon / 2) ** 2;
+  return 2 * R * Math.asin(Math.sqrt(x));
+}
+const num = (v) => v == null ? "–" : (v >= 100 ? Math.round(v) : v.toFixed(1)).toString().replace(".", ",");
+// startTime marks the beginning of the averaged hour; show the hour it covers.
+const hourLabel = (t) => { const s = new Date(t); return fmtTime.format(s) + "–" + fmtTime.format(new Date(+s + HOUR)); };
+const isFresh = (t) => Date.now() - (Date.parse(t) + HOUR) < (STALE_HOURS + 1) * HOUR;
+
+async function getJSON(url) {
+  const r = await fetch(url, { cache: "no-cache" });
+  if (!r.ok) throw new Error(url + ": " + r.status);
+  return r.json();
+}
+
+async function init() {
+  try {
+    const [s, l] = await Promise.all([getJSON("data/stations.json"), getJSON("data/latest.json")]);
+    stations = s.stations; units = s.units; latest = l.latest; generated = l.generated;
+  } catch (e) {
+    $("status").innerHTML = '<span class="err">Could not load data: ' + e.message + "</span>";
+    return;
+  }
+  const saved = JSON.parse(localStorage.getItem("here") || "null");
+  if (saved) here = saved;
+  fillSelect();
+  select(here ? nearest().code : (localStorage.getItem("station") || "AREP"));
+  updateStatus();
+  locate();
+}
+
+function updateStatus() {
+  const newest = Object.values(latest).flatMap(o => Object.values(o).map(x => x.t)).sort().pop();
+  let s = newest ? "Newest data: " + fmtDay.format(new Date(newest)) + " " + hourLabel(newest) + "." : "";
+  if (here) s += " Your location: " + here.lat.toFixed(3) + ", " + here.lon.toFixed(3) + (here.saved ? " (last known)" : "") + ".";
+  $("status").textContent = s;
+}
+
+function withData(st) { return latest[st.code] && Object.values(latest[st.code]).some(x => isFresh(x.t)); }
+
+function nearest() {
+  const cand = stations.filter(withData);
+  return (cand.length ? cand : stations).reduce((a, b) => (km(here, a) <= km(here, b) ? a : b));
+}
+
+function fillSelect() {
+  const sel = $("station");
+  const list = stations.slice();
+  if (here) list.sort((a, b) => km(here, a) - km(here, b));
+  else list.sort((a, b) => a.name.localeCompare(b.name, "cs"));
+  sel.innerHTML = "";
+  for (const st of list) {
+    const o = document.createElement("option");
+    o.value = st.code;
+    o.textContent = st.name + (here ? " · " + km(here, st).toFixed(1).replace(".", ",") + " km" : "") + (withData(st) ? "" : " (no recent data)");
+    sel.appendChild(o);
+  }
+  if (current) sel.value = current;
+}
+
+function locate() {
+  if (!navigator.geolocation) return;
+  $("locate").disabled = true;
+  navigator.geolocation.getCurrentPosition((p) => {
+    $("locate").disabled = false;
+    here = { lat: p.coords.latitude, lon: p.coords.longitude };
+    localStorage.setItem("here", JSON.stringify({ ...here, saved: true }));
+    fillSelect();
+    select(nearest().code);
+    updateStatus();
+  }, (err) => {
+    $("locate").disabled = false;
+    $("status").textContent += " Location unavailable (" + err.message + "), pick a station from the list.";
+  }, { enableHighAccuracy: false, timeout: 15000, maximumAge: 5 * 60e3 });
+}
+
+async function select(code) {
+  const st = stations.find(s => s.code === code) || stations[0];
+  current = st.code;
+  localStorage.setItem("station", current);
+  $("station").value = current;
+  $("stationInfo").textContent = [st.region, st.type, st.alt, here ? km(here, st).toFixed(1).replace(".", ",") + " km from you" : null]
+    .filter(Boolean).join(" · ");
+  renderNearest();
+  $("latestBody").innerHTML = '<tr><td colspan="4" class="muted">Loading…</td></tr>';
+  let h;
+  try {
+    h = histCache[current] || (histCache[current] = await getJSON("data/history/" + current + ".json"));
+  } catch (e) {
+    $("latestBody").innerHTML = '<tr><td colspan="4" class="err">' + e.message + "</td></tr>";
+    return;
+  }
+  if (current !== st.code) return;
+  renderLatest(st, h);
+  renderCharts(st, h);
+}
+
+function avg(arr) { const v = arr.filter(x => x != null); return v.length >= arr.length * 0.75 ? v.reduce((a, b) => a + b, 0) / v.length : null; }
+
+function renderLatest(st, h) {
+  const rows = [];
+  let oldest = null;
+  for (const c of st.comps) {
+    const l = latest[st.code]?.[c];
+    const series = h.series[c] || [];
+    const a24 = avg(series.slice(-24));
+    const lim = LIMITS[c];
+    const badHour = l && lim && lim.kind === "hourly" && l.v > lim.v;
+    const badDay = a24 != null && lim && lim.kind === "daily" && a24 > lim.v;
+    const stale = l && !isFresh(l.t);
+    if (l && !stale && (!oldest || l.t < oldest)) oldest = l.t;
+    rows.push("<tr><td><b>" + NAMES[c] + "</b></td>" +
+      '<td class="num"><span class="val' + (badHour ? " bad" : "") + '">' + (l ? num(l.v) : "–") + "</span>" +
+      (stale ? '<br><span class="muted">' + fmtFull.format(new Date(l.t)) + "</span>" : "") + "</td>" +
+      '<td class="num' + (badDay ? " bad" : "") + '">' + num(a24) + "</td>" +
+      '<td class="muted">' + (lim ? lim.text : "") + "</td></tr>");
+  }
+  $("latestBody").innerHTML = rows.join("") || '<tr><td colspan="4" class="muted">No data</td></tr>';
+  $("latestNote").textContent = oldest ? "Last hour = average over " + hourLabel(oldest) + ". Values in µg/m³." : "No recent data from this station.";
+}
+
+function renderNearest() {
+  if (!here) { $("nearestCard").hidden = true; return; }
+  const rows = [];
+  for (const c of Object.keys(NAMES)) {
+    let best = null;
+    for (const st of stations) {
+      const l = latest[st.code]?.[c];
+      if (!l || !isFresh(l.t)) continue;
+      const d = km(here, st);
+      if (!best || d < best.d) best = { st, d, l };
+    }
+    if (!best) continue;
+    rows.push("<tr><td><b>" + NAMES[c] + '</b></td><td class="num"><span class="val">' + num(best.l.v) + "</span></td>" +
+      '<td><a href="#" data-code="' + best.st.code + '">' + best.st.name + '</a> <span class="muted">' +
+      best.d.toFixed(1).replace(".", ",") + " km</span></td></tr>");
+  }
+  $("nearestBody").innerHTML = rows.join("");
+  $("nearestCard").hidden = false;
+}
+
+function niceMax(v) {
+  if (!(v > 0)) return 10;
+  const p = Math.pow(10, Math.floor(Math.log10(v)));
+  for (const m of [1, 1.5, 2, 2.5, 3, 4, 5, 6, 8, 10]) if (m * p >= v) return m * p;
+  return 10 * p;
+}
+
+function renderCharts(st, h) {
+  document.querySelectorAll("#ranges button").forEach(b => b.classList.toggle("on", Number(b.dataset.h) === range));
+  const start = Date.parse(h.start);
+  const out = [];
+  for (const c of st.comps) {
+    const all = h.series[c] || [];
+    const n = all.length;
+    const from = Math.max(0, n - range);
+    const vals = all.slice(from);
+    const t0 = start + from * HOUR;
+    out.push(chartSVG(c, vals, t0));
+  }
+  $("charts").innerHTML = out.join("") || '<p class="muted">No history.</p>';
+  $("charts").querySelectorAll("svg").forEach(attachHover);
+}
+
+function chartWidth() { return Math.max(300, Math.round($("charts").clientWidth || 600)); }
+
+function chartSVG(c, vals, t0) {
+  const W = chartWidth(), H = 140, L = 30, R = 4, T = 8, B = 18;
+  const lim = LIMITS[c];
+  const present = vals.filter(v => v != null);
+  const max = niceMax(Math.max(...present, 1));
+  const x = (i) => L + (i / Math.max(1, vals.length - 1)) * (W - L - R);
+  const y = (v) => T + (1 - v / max) * (H - T - B);
+  let d = "", pen = false;
+  vals.forEach((v, i) => {
+    if (v == null) { pen = false; return; }
+    d += (pen ? "L" : "M") + x(i).toFixed(1) + " " + y(v).toFixed(1);
+    pen = true;
+  });
+  let g = "";
+  const m = max / Math.pow(10, Math.floor(Math.log10(max)));
+  const nt = { 1.5: 3, 2.5: 5, 3: 3, 5: 5, 6: 3 }[m] || 4;
+  for (let k = 0; k <= nt; k++) {
+    const v = (max * k) / nt, yy = y(v).toFixed(1);
+    g += `<line x1="${L}" x2="${W - R}" y1="${yy}" y2="${yy}" stroke="var(--grid)"/>`;
+    g += `<text x="${L - 4}" y="${+yy + 4}" text-anchor="end">${+v.toFixed(2)}</text>`;
+  }
+  // day ticks at local midnight (or every 6 h for short ranges)
+  const step = vals.length <= 24 ? 3 : vals.length <= 72 ? 12 : vals.length <= 168 ? 24 : 72;
+  for (let i = 0; i < vals.length; i++) {
+    const t = new Date(t0 + i * HOUR);
+    const hh = Number(new Intl.DateTimeFormat("en-GB", { timeZone: "Europe/Prague", hour: "numeric", hourCycle: "h23" }).format(t));
+    const dayIdx = Math.floor((t0 + i * HOUR) / (24 * HOUR));
+    const isTick = step < 24 ? hh % step === 0 : hh === 0 && dayIdx % (step / 24) === 0;
+    if (!isTick) continue;
+    const xx = x(i).toFixed(1);
+    g += `<line x1="${xx}" x2="${xx}" y1="${T}" y2="${H - B}" stroke="var(--grid)"/>`;
+    g += `<text x="${xx}" y="${H - 6}" text-anchor="middle">${hh === 0 ? fmtDay.format(t) : hh + ":00"}</text>`;
+  }
+  if (lim && lim.kind === "hourly" && lim.v <= max * 1.0) {
+    g += `<line x1="${L}" x2="${W - R}" y1="${y(lim.v)}" y2="${y(lim.v)}" stroke="var(--bad)" stroke-dasharray="4 3"/>`;
+  }
+  const last = [...vals].reverse().find(v => v != null);
+  return `<div class="chart"><h3>${NAMES[c]} <span data-readout>${last != null ? "last " + num(last) : "no data"}</span></h3>` +
+    `<svg viewBox="0 0 ${W} ${H}" data-t0="${t0}" data-n="${vals.length}" data-l="${L}" data-r="${R}" data-w="${W}" data-vals='${JSON.stringify(vals)}'>` +
+    g + `<path d="${d}" fill="none" stroke="var(--accent)" stroke-width="1.6" stroke-linejoin="round"/>` +
+    `<line data-cursor x1="0" x2="0" y1="${T}" y2="${H - B}" stroke="var(--muted)" visibility="hidden"/></svg></div>`;
+}
+
+function attachHover(svg) {
+  const vals = JSON.parse(svg.dataset.vals), W = +svg.dataset.w, n = +svg.dataset.n, t0 = +svg.dataset.t0, L = +svg.dataset.l, R = +svg.dataset.r;
+  const readout = svg.parentElement.querySelector("[data-readout]"), orig = readout.textContent;
+  const cursor = svg.querySelector("[data-cursor]");
+  const move = (e) => {
+    const box = svg.getBoundingClientRect();
+    const px = ((e.clientX - box.left) / box.width) * W;
+    const i = Math.round(((px - L) / (W - L - R)) * (n - 1));
+    if (i < 0 || i >= n) return;
+    const xx = L + (i / Math.max(1, n - 1)) * (W - L - R);
+    cursor.setAttribute("x1", xx); cursor.setAttribute("x2", xx); cursor.setAttribute("visibility", "visible");
+    const t = new Date(t0 + i * HOUR);
+    readout.textContent = fmtDay.format(t) + " " + hourLabel(t) + ": " + num(vals[i]);
+  };
+  const leave = () => { cursor.setAttribute("visibility", "hidden"); readout.textContent = orig; };
+  svg.addEventListener("pointermove", move);
+  svg.addEventListener("pointerdown", move);
+  svg.addEventListener("pointerleave", leave);
+}
+
+$("station").addEventListener("change", (e) => select(e.target.value));
+$("locate").addEventListener("click", locate);
+$("nearestBody").addEventListener("click", (e) => {
+  const a = e.target.closest("a[data-code]");
+  if (a) { e.preventDefault(); select(a.dataset.code); }
+});
+$("ranges").addEventListener("click", (e) => {
+  const b = e.target.closest("button[data-h]");
+  if (!b) return;
+  range = Number(b.dataset.h);
+  localStorage.setItem("range", range);
+  const st = stations.find(s => s.code === current);
+  if (st && histCache[current]) renderCharts(st, histCache[current]);
+});
+let resizeTimer;
+window.addEventListener("resize", () => {
+  clearTimeout(resizeTimer);
+  resizeTimer = setTimeout(() => {
+    const st = stations.find(s => s.code === current);
+    if (st && histCache[current]) renderCharts(st, histCache[current]);
+  }, 200);
+});
+init();
+</script>
+</body>
+</html>
