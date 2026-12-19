@@ -271,7 +271,7 @@ def write_longterm_site(longterm_dir, archive, out_dir, today):
                 by_year.setdefault(day[:4], []).append(e[0])
             for month, v in by_month.items():
                 if month not in d["m"] and len(v) >= 10:
-                    d["m"][month] = round(sum(v) / len(v), 1)
+                    d["m"][month] = [round(sum(v) / len(v), 1), round(min(v), 1), round(max(v), 1)]
             for year, v in by_year.items():
                 if year in d["y"]:
                     continue

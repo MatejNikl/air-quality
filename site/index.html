@@ -537,6 +537,7 @@ async function renderLongterm(st) {
   }
   $("charts").innerHTML = (out.join("") || '<p class="muted">No long-term history for this station.</p>') +
     '<p class="muted small">Line: monthly averages (verified ČHMÚ data up to last year, then this station\'s live data); ' +
+    'the shaded area spans the lowest to highest daily average of each month; ' +
     'colour bands are the hourly index levels, so a monthly average sits lower than the hours behind it. ' +
     'Bars: yearly averages; red = above the legal annual limit (red dashed line), yellow = above the WHO guideline (yellow dashed line), green = below both. ' +
     'Tapping a bar also shows how often the short-term limit was exceeded that year (PM10: 35 days a year allowed). The current year is still in progress.</p>';
@@ -548,16 +549,18 @@ function monthlySVG(c, m) {
   // continuous month axis from the first to the last month
   const [y0, m0] = keys[0].split("-").map(Number), [y1, m1] = keys[keys.length - 1].split("-").map(Number);
   const n = (y1 - y0) * 12 + (m1 - m0) + 1;
-  const labels = [], vals = [];
+  const labels = [], vals = [], lo = [], hi = [];
   for (let i = 0; i < n; i++) {
     const yy = y0 + Math.floor((m0 - 1 + i) / 12), mm = ((m0 - 1 + i) % 12) + 1;
     const k = yy + "-" + String(mm).padStart(2, "0");
-    labels.push(k); vals.push(m[k] ?? null);
+    const e = Array.isArray(m[k]) ? m[k] : [m[k] ?? null, null, null];   // [mean, lowest day, highest day]
+    labels.push(k); vals.push(e[0]); lo.push(e[1]); hi.push(e[2]);
   }
   const W = chartWidth(), H = 130, L = 30, R = 4, T = 8, B = 18;
-  const max = niceMax(Math.max(...vals.filter(v => v != null), 1));
+  // scale to the monthly averages with headroom, so single extreme days don't flatten the line
+  const max = niceMax(Math.max(...vals.filter(v => v != null), 1) * 1.6);
   const x = (i) => L + (i / Math.max(1, n - 1)) * (W - L - R);
-  const y = (v) => T + (1 - v / max) * (H - T - B);
+  const y = (v) => T + (1 - Math.min(v, max) / max) * (H - T - B);
   let g = bandsSVG(c, max, y, L, W, R) + gridY(max, y, L, W, R);
   const every = n > 300 ? 10 : n > 120 ? 5 : n > 48 ? 2 : 1;
   labels.forEach((k, i) => {
@@ -567,10 +570,11 @@ function monthlySVG(c, m) {
   });
   let d = "", pen = false;
   vals.forEach((v, i) => { if (v == null) { pen = false; return; } d += (pen ? "L" : "M") + x(i).toFixed(1) + " " + y(v).toFixed(1); pen = true; });
-  const tips = labels.map((k, i) => (vals[i] == null ? "" : k.slice(5) + "/" + k.slice(0, 4) + ": " + num(vals[i])));
+  const tips = labels.map((k, i) => (vals[i] == null ? "" : k.slice(5) + "/" + k.slice(0, 4) + ": " + num(vals[i]) +
+    (lo[i] != null ? " (days " + num(lo[i]) + "–" + num(hi[i]) + ")" : "")));
   return `<div class="chart"><h3>${NAMES[c]} <span data-readout>since ${labels[0].slice(0, 4)}</span></h3>` +
     `<svg data-kind="m" viewBox="0 0 ${W} ${H}" data-n="${n}" data-l="${L}" data-r="${R}" data-w="${W}" data-tips='${esc(JSON.stringify(tips))}'>` +
-    g + `<path d="${d}" fill="none" stroke="var(--accent)" stroke-width="1.4" stroke-linejoin="round"/></svg></div>`;
+    g + rangeSVG(lo, hi, x, y) + `<path d="${d}" fill="none" stroke="var(--accent)" stroke-width="1.4" stroke-linejoin="round"/></svg></div>`;
 }
 
 function yearlySVG(c, yv) {
@@ -598,6 +602,22 @@ function yearlySVG(c, yv) {
   const legend = [a.limit ? "limit " + a.limit : "", a.who ? "WHO " + a.who : ""].filter(Boolean).join(" · ");
   return `<div class="chart" style="margin-top:-8px"><h3><span>Yearly avg</span> <span data-readout>${legend || "tap a bar"}</span></h3>` +
     `<svg data-kind="y" viewBox="0 0 ${W} ${H}" data-n="${n}" data-l="${L}" data-r="${R}" data-w="${W}" data-tips='${esc(JSON.stringify(tips))}'>${g}</svg></div>`;
+}
+
+// shaded low-high range, one polygon per run of points that have both values
+function rangeSVG(lo, hi, x, y) {
+  let out = "", run = [];
+  const flush = () => {
+    if (run.length) {
+      const top = run.map(i => `${x(i).toFixed(1)},${y(hi[i]).toFixed(1)}`);
+      const bot = run.slice().reverse().map(i => `${x(i).toFixed(1)},${y(lo[i]).toFixed(1)}`);
+      out += `<polygon points="${top.concat(bot).join(" ")}" fill="var(--accent)" opacity="0.18"/>`;
+    }
+    run = [];
+  };
+  lo.forEach((_, i) => { if (lo[i] == null || hi[i] == null) flush(); else run.push(i); });
+  flush();
+  return out;
 }
 
 // faint colour bands of the European Air Quality Index behind a line chart
@@ -662,21 +682,7 @@ function chartSVG(c, vals, t0, opt = {}) {
   const clampY = (v) => y(Math.min(v, max));
   const x = (i) => L + (i / Math.max(1, vals.length - 1)) * (W - L - R);
   const y = (v) => T + (1 - v / max) * (H - T - B);
-  let area = "";
-  if (opt.lo) {
-    // shaded min-max band, drawn as one polygon per run of days with data
-    let run = [];
-    const flush = () => {
-      if (run.length) {
-        const top = run.map(i => `${x(i).toFixed(1)},${clampY(opt.hi[i]).toFixed(1)}`);
-        const bot = run.slice().reverse().map(i => `${x(i).toFixed(1)},${y(opt.lo[i]).toFixed(1)}`);
-        area += `<polygon points="${top.concat(bot).join(" ")}" fill="var(--accent)" opacity="0.18"/>`;
-      }
-      run = [];
-    };
-    vals.forEach((v, i) => { if (opt.lo[i] == null || opt.hi[i] == null) flush(); else run.push(i); });
-    flush();
-  }
+  const area = opt.lo ? rangeSVG(opt.lo, opt.hi, x, clampY) : "";
   let rawPath = "";
   if (opt.raw) {
     let pen2 = false;

@@ -8,7 +8,7 @@ Then:
   python3 scripts/import_isko.py OpenISKO.zip --out archive/longterm
 
 Output archive/longterm/<station>.json:
-  {comp: {"m": {"YYYY-MM": mean}, "y": {"YYYY": [mean, exceedances or null]}}}
+  {comp: {"m": {"YYYY-MM": [mean, lowest daily mean, highest daily mean]}, "y": {"YYYY": [mean, exceedances or null]}}}
 Exceedances: PM10/SO2 days over the 24 h limit, NO2 hours over the 1 h limit, O3 days over the 8 h target.
 """
 
@@ -37,6 +37,25 @@ def read_csv(inner, name):
     except KeyError:
         return []
     return list(csv.DictReader(io.StringIO(text)))
+
+
+def daily_range_per_month(inner, factor):
+    """Lowest and highest daily mean per month from the raw data (hourly or daily values).
+    A day needs 18 valid hours (or one daily value) to count."""
+    per_day = {}
+    for r in read_csv(inner, "data.csv"):
+        try:
+            vtype, value = int(r["ID_VALUE_TYPE"]), float(r["VALUE"])
+        except (KeyError, TypeError, ValueError):
+            continue
+        if vtype not in (8, 9, 10, 11):
+            continue
+        per_day.setdefault(r["START_TIME"][:10], []).append(value * factor)
+    months = {}
+    for day, v in per_day.items():
+        if len(v) >= 18 or len(v) == 1:
+            months.setdefault(day[:7], []).append(sum(v) / len(v))
+    return {m: (round(min(v), 1), round(max(v), 1)) for m, v in months.items() if len(v) >= 10}
 
 
 def main():
@@ -75,6 +94,8 @@ def main():
         months = {t[:7]: round(v * factor, 1) for t, v in aggs[MONTHLY_MEAN] if t[:4] == year}
         if not months:
             continue
+        rng = daily_range_per_month(inner, factor)
+        months = {m: [v, *rng.get(m, (None, None))] for m, v in months.items()}
         yearly = [v * factor for t, v in aggs[YEARLY_MEAN] if t[:4] == year]
         exc = [v for t, v in aggs.get(EXCEEDANCE_AGG.get(comp), []) if t[:4] == year]
         cand = {
