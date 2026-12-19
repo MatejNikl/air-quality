@@ -49,8 +49,10 @@
   .legend span { font-size: .72rem; padding: 1px 6px; border-radius: 999px; }
   .small { font-size: .8rem; }
   .chart { margin: 10px 0 18px; }
-  .chart h3 { font-size: .9rem; margin: 0 0 2px; display: flex; justify-content: space-between; gap: 8px; }
-  .chart h3 span { font-weight: 400; color: var(--muted); font-variant-numeric: tabular-nums; }
+  .chart { -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
+  .chart h3 { font-size: .9rem; margin: 0 0 2px; display: flex; justify-content: space-between; gap: 8px; white-space: nowrap; }
+  .chart h3 span { font-weight: 400; color: var(--muted); font-variant-numeric: tabular-nums;
+                   min-width: 0; overflow: hidden; text-overflow: ellipsis; }
   svg { width: 100%; height: auto; display: block; touch-action: pan-y; }
   svg text { fill: var(--muted); font-size: 11px; }
   .err { color: var(--bad); }
@@ -176,11 +178,11 @@ const DAILY_FROM = 744;    // ranges longer than this (hours) use daily averages
 const ALL = 999999;         // "All": monthly averages since the station started + yearly bars
 // Annual averages: legal limit (CZ/EU) and WHO 2021 guideline, for the yearly bars.
 const ANNUAL = {
-  PM10:  { limit: 40, who: 15, exc: "days over 50 (35 allowed)" },
+  PM10:  { limit: 40, who: 15, exc: "days >50" },
   PM2_5: { limit: 20, who: 5 },
-  NO2:   { limit: 40, who: 10, exc: "hours over 200 (18 allowed)" },
-  SO2:   { exc: "days over 125 (3 allowed)" },
-  O3:    { exc: "days over 120 (8 h)" },
+  NO2:   { limit: 40, who: 10, exc: "h >200" },
+  SO2:   { exc: "days >125" },
+  O3:    { exc: "days >120" },
 };
 const longCache = {};
 const fmtMonth = new Intl.DateTimeFormat("cs-CZ", { timeZone: "UTC", day: "numeric", month: "numeric" });
@@ -507,8 +509,8 @@ async function renderLongterm(st) {
   }
   $("charts").innerHTML = (out.join("") || '<p class="muted">No long-term history for this station.</p>') +
     '<p class="muted small">Line: monthly averages (verified ČHMÚ data up to last year, then this station\'s live data). ' +
-    'Bars: yearly averages; red = above the legal annual limit, yellow = above the WHO guideline, green = below both. ' +
-    'The current year is still in progress.</p>';
+    'Bars: yearly averages; red = above the legal annual limit (red dashed line), yellow = above the WHO guideline (yellow dashed line), green = below both. ' +
+    'Tapping a bar also shows how often the short-term limit was exceeded that year (PM10: 35 days a year allowed). The current year is still in progress.</p>';
   $("charts").querySelectorAll("svg").forEach(attachHover);
 }
 
@@ -565,7 +567,7 @@ function yearlySVG(c, yv) {
   const tips = years.map((k, i) => k + (yv[k][2] ? " (so far)" : "") + ": " + num(vals[i]) +
     (yv[k][1] != null && a.exc ? " · " + yv[k][1] + " " + a.exc : ""));
   const legend = [a.limit ? "limit " + a.limit : "", a.who ? "WHO " + a.who : ""].filter(Boolean).join(" · ");
-  return `<div class="chart" style="margin-top:-8px"><h3><span>Yearly average${legend ? " (" + legend + ")" : ""}</span> <span data-readout>tap a bar</span></h3>` +
+  return `<div class="chart" style="margin-top:-8px"><h3><span>Yearly avg</span> <span data-readout>${legend || "tap a bar"}</span></h3>` +
     `<svg data-kind="y" viewBox="0 0 ${W} ${H}" data-n="${n}" data-l="${L}" data-r="${R}" data-w="${W}" data-tips='${esc(JSON.stringify(tips))}'>${g}</svg></div>`;
 }
 
@@ -600,7 +602,12 @@ function attachHover(svg) {
   };
   svg.addEventListener("pointermove", move);
   svg.addEventListener("pointerdown", move);
-  svg.addEventListener("pointerleave", () => { readout.textContent = orig; cursor?.setAttribute("visibility", "hidden"); });
+  // With a mouse, restore the heading when leaving the chart. With touch, keep the tapped value shown
+  // (the finger "leaves" as soon as it lifts) until another chart is tapped or the view changes.
+  svg.addEventListener("pointerleave", (e) => {
+    if (e.pointerType !== "mouse") return;
+    readout.textContent = orig; cursor?.setAttribute("visibility", "hidden");
+  });
 }
 
 function chartWidth() { return Math.max(300, Math.round($("charts").clientWidth || 600)); }
