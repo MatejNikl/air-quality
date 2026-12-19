@@ -41,7 +41,6 @@
   th { font-weight: 600; font-size: .8rem; color: var(--muted); }
   td.num { text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
   .val { font-size: 1.15rem; font-weight: 600; }
-  .bad { color: var(--bad); }
   .up { font-weight: 700; }
   .pill { display: inline-block; min-width: 3.2em; text-align: center; padding: 1px 8px; border-radius: 999px; }
   .summary { border-radius: 10px; padding: 10px 12px; margin: 0 0 10px; }
@@ -129,15 +128,10 @@
 <script>
 "use strict";
 const NAMES = { PM10: "PM10", PM2_5: "PM2.5", NO2: "NO₂", NOx: "NOₓ", O3: "O₃", SO2: "SO₂", CO: "CO" };
-// Czech/EU legal limits (Act 201/2012 Coll., Annex 1). "hourly" ones are compared with the last hour,
-// "daily" ones with the 24 h average; the rest are shown for context only.
+// Czech/EU legal limits (Act 201/2012 Coll., Annex 1), shown for context under each pollutant.
 const LIMITS = {
-  PM10:  { v: 50,    kind: "daily",  text: "50 (24 h avg)" },
-  PM2_5: { v: 20,    kind: "annual", text: "20 (annual avg)" },
-  NO2:   { v: 200,   kind: "hourly", text: "200 (1 h)" },
-  SO2:   { v: 350,   kind: "hourly", text: "350 (1 h)" },
-  O3:    { v: 180,   kind: "hourly", text: "180 (1 h info threshold)" },
-  CO:    { v: 10000, kind: "8h",     text: "10 000 (8 h avg)" },
+  PM10: "50 (24 h avg)", PM2_5: "20 (annual avg)", NO2: "200 (1 h)",
+  SO2: "350 (1 h)", O3: "180 (1 h info threshold)", CO: "10 000 (8 h avg)",
 };
 // European Air Quality Index (EEA, bands revised 2024 after WHO 2021 guidelines), applied to hourly values.
 // Upper bounds of Good, Fair, Moderate, Poor, Very poor; above the last one = Extremely poor.
@@ -178,7 +172,7 @@ const fmtDay = new Intl.DateTimeFormat("cs-CZ", { timeZone: "Europe/Prague", day
 const fmtFull = new Intl.DateTimeFormat("cs-CZ", { timeZone: "Europe/Prague", day: "numeric", month: "numeric", hour: "2-digit", minute: "2-digit" });
 const fmtHour = new Intl.DateTimeFormat("en-GB", { timeZone: "Europe/Prague", hour: "numeric", hourCycle: "h23" });
 const HOUR = 3600e3, DAY = 24 * HOUR;
-const DAILY_FROM = 744;
+const DAILY_FROM = 744;    // ranges longer than this (hours) use daily averages
 const ALL = 999999;         // "All": monthly averages since the station started + yearly bars
 // Annual averages: legal limit (CZ/EU) and WHO 2021 guideline, for the yearly bars.
 const ANNUAL = {
@@ -188,12 +182,12 @@ const ANNUAL = {
   SO2:   { exc: "days over 125 (3 allowed)" },
   O3:    { exc: "days over 120 (8 h)" },
 };
-const longCache = {};     // ranges longer than this (hours) use daily averages
+const longCache = {};
 const fmtMonth = new Intl.DateTimeFormat("cs-CZ", { timeZone: "UTC", day: "numeric", month: "numeric" });
 const fmtDate = new Intl.DateTimeFormat("cs-CZ", { timeZone: "UTC", day: "numeric", month: "numeric", year: "numeric" });
 const dailyCache = {};
 
-let stations = [], latest = {}, units = {}, generated = null;
+let stations = [], latest = {};
 let here = null;            // {lat, lon}
 let current = null;         // selected station code
 let range = Number(localStorage.getItem("range") || 72);
@@ -205,6 +199,7 @@ function km(a, b) {
   const x = Math.sin(dLat / 2) ** 2 + Math.cos(a.lat * r) * Math.cos(b.lat * r) * Math.sin(dLon / 2) ** 2;
   return 2 * R * Math.asin(Math.sqrt(x));
 }
+const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (ch) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[ch]);
 const num = (v) => v == null ? "–" : (v >= 100 ? Math.round(v) : v.toFixed(1)).toString().replace(".", ",");
 // startTime marks the beginning of the averaged hour; show the hour it covers.
 const hourLabel = (t) => { const s = new Date(t); return fmtTime.format(s) + "–" + fmtTime.format(new Date(+s + HOUR)); };
@@ -219,7 +214,7 @@ async function getJSON(url) {
 async function init() {
   try {
     const [s, l] = await Promise.all([getJSON("data/stations.json"), getJSON("data/latest.json")]);
-    stations = s.stations; units = s.units; latest = l.latest; generated = l.generated;
+    stations = s.stations; latest = l.latest;
     await mergeLive(s.series || {});
   } catch (e) {
     $("status").innerHTML = '<span class="err">Could not load data: ' + e.message + "</span>";
@@ -237,7 +232,7 @@ async function init() {
 async function mergeLive(series) {
   if (!LIVE_URL) return;
   try {
-    const r = await fetch(LIVE_URL, { cache: "no-cache" });
+    const r = await fetch(LIVE_URL, { cache: "no-cache", signal: AbortSignal.timeout(4000) });
     if (!r.ok) return;
     const text = await r.text();
     for (const line of text.split("\n").slice(1)) {
@@ -246,7 +241,7 @@ async function mergeLive(series) {
       if (!ser || ![8, 9, 10, 11].includes(Number(type))) continue;
       const [code, comp] = ser;
       const cur = latest[code]?.[comp];
-      if (!cur || cur.t < t) (latest[code] ||= {})[comp] = { v: parseFloat(v), t, live: true };
+      if (!cur || cur.t < t) (latest[code] ||= {})[comp] = { v: parseFloat(v), t };
     }
   } catch (e) { /* the hourly build still works without it */ }
 }
@@ -305,6 +300,7 @@ function locate() {
     updateStatus();
   }, (err) => {
     $("locate").disabled = false;
+    updateStatus();
     $("status").textContent += " Location unavailable (" + err.message + "), pick a station from the list.";
   }, { enableHighAccuracy: false, timeout: 15000, maximumAge: 5 * 60e3 });
 }
@@ -346,7 +342,7 @@ function renderLatest(st, h) {
     if (l && !stale && (!oldest || l.t < oldest)) oldest = l.t;
     const lv = l && !stale ? level(c, l.v) : null;
     if (lv != null && (!worst || lv > worst.lv)) worst = { lv, c, v: l.v };
-    rows.push("<tr><td><b>" + NAMES[c] + "</b>" + (lim ? '<br><span class="muted small">limit ' + lim.text + "</span>" : "") + "</td>" +
+    rows.push("<tr><td><b>" + NAMES[c] + "</b>" + (lim ? '<br><span class="muted small">limit ' + lim + "</span>" : "") + "</td>" +
       '<td class="num">' + (l ? pill(c, l.v) : "–") +
       (stale ? '<br><span class="muted small">' + fmtFull.format(new Date(l.t)) + "</span>" : "") + "</td>" +
       '<td class="num">' + num(a24) + "</td>" +
@@ -374,7 +370,7 @@ function renderNearest() {
     }
     if (!best) continue;
     rows.push("<tr><td><b>" + NAMES[c] + '</b></td><td class="num">' + pill(c, best.l.v) + "</td>" +
-      '<td><a href="#" data-code="' + best.st.code + '">' + best.st.name + '</a> <span class="muted">' +
+      '<td><a href="#" data-code="' + esc(best.st.code) + '">' + esc(best.st.name) + '</a> <span class="muted">' +
       best.d.toFixed(1).replace(".", ",") + " km</span></td></tr>");
   }
   $("nearestBody").innerHTML = rows.join("");
@@ -382,7 +378,7 @@ function renderNearest() {
 }
 
 // ---- sensor.community: live 5-min values fetched directly, 1 h / 24 h averages from our build ----
-let communityAvg = null, communityReq = 0;
+let communityAvg = null, communityReq = 0, communityLive = { key: "", at: 0, data: null };
 const COMMUNITY_KM = 3;
 
 async function renderCommunity(pos) {
@@ -392,11 +388,14 @@ async function renderCommunity(pos) {
   $("communityNote").textContent = "";
   let live;
   try {
+    const key = pos.lat.toFixed(4) + "," + pos.lon.toFixed(4);
+    const fresh = communityLive.key === key && Date.now() - communityLive.at < 120e3;
     const [l, a] = await Promise.all([
-      getJSON(`https://data.sensor.community/airrohr/v1/filter/area=${pos.lat.toFixed(4)},${pos.lon.toFixed(4)},${COMMUNITY_KM}`),
+      fresh ? communityLive.data : getJSON(`https://data.sensor.community/airrohr/v1/filter/area=${key},${COMMUNITY_KM}`),
       communityAvg ? Promise.resolve(communityAvg) : getJSON("data/community.json").catch(() => ({ sensors: {} })),
     ]);
     live = l; communityAvg = a;
+    if (communityLive.data !== l) communityLive = { key, at: Date.now(), data: l };
   } catch (e) {
     if (req === communityReq) $("communityBody").innerHTML = '<tr><td colspan="4" class="err">Could not load community sensors.</td></tr>';
     return;
@@ -426,7 +425,7 @@ async function renderCommunity(pos) {
     // flag a clear rise against the sensor's own 24 h baseline
     const rising = a24 != null && now >= 10 && now > a24 * 1.5 && now - a24 >= 8;
     const map = `https://maps.sensor.community/#16/${s.lat}/${s.lon}`;
-    return `<tr><td><a href="${map}" target="_blank" rel="noopener">${s.type} #${s.id}</a><br><span class="muted small">${s.d.toFixed(1).replace(".", ",")} km</span></td>` +
+    return `<tr><td><a href="${map}" target="_blank" rel="noopener">${esc(s.type)} #${esc(s.id)}</a><br><span class="muted small">${s.d.toFixed(1).replace(".", ",")} km</span></td>` +
       `<td class="num">${broken ? '<span class="val">?</span>' : pill("PM2_5", now, rising ? " up" : "")}${rising ? " ↑" : ""}` +
       (s.now.P1 != null ? `<br><span class="muted small">PM10 ${num(s.now.P1)}</span>` : "") + "</td>" +
       `<td class="num">${a1 == null ? "–" : pill("PM2_5", a1)}</td><td class="num">${a24 == null ? "–" : pill("PM2_5", a24)}</td></tr>`;
@@ -510,7 +509,7 @@ async function renderLongterm(st) {
     '<p class="muted small">Line: monthly averages (verified ČHMÚ data up to last year, then this station\'s live data). ' +
     'Bars: yearly averages; red = above the legal annual limit, yellow = above the WHO guideline, green = below both. ' +
     'The current year is still in progress.</p>';
-  $("charts").querySelectorAll("svg[data-kind]").forEach(attachSimpleHover);
+  $("charts").querySelectorAll("svg").forEach(attachHover);
 }
 
 function monthlySVG(c, m) {
@@ -539,7 +538,7 @@ function monthlySVG(c, m) {
   vals.forEach((v, i) => { if (v == null) { pen = false; return; } d += (pen ? "L" : "M") + x(i).toFixed(1) + " " + y(v).toFixed(1); pen = true; });
   const tips = labels.map((k, i) => (vals[i] == null ? "" : k.slice(5) + "/" + k.slice(0, 4) + ": " + num(vals[i])));
   return `<div class="chart"><h3>${NAMES[c]} <span data-readout>since ${labels[0].slice(0, 4)}</span></h3>` +
-    `<svg data-kind="m" viewBox="0 0 ${W} ${H}" data-n="${n}" data-l="${L}" data-r="${R}" data-w="${W}" data-tips='${JSON.stringify(tips)}'>` +
+    `<svg data-kind="m" viewBox="0 0 ${W} ${H}" data-n="${n}" data-l="${L}" data-r="${R}" data-w="${W}" data-tips='${esc(JSON.stringify(tips))}'>` +
     g + `<path d="${d}" fill="none" stroke="var(--accent)" stroke-width="1.4" stroke-linejoin="round"/></svg></div>`;
 }
 
@@ -567,10 +566,13 @@ function yearlySVG(c, yv) {
     (yv[k][1] != null && a.exc ? " · " + yv[k][1] + " " + a.exc : ""));
   const legend = [a.limit ? "limit " + a.limit : "", a.who ? "WHO " + a.who : ""].filter(Boolean).join(" · ");
   return `<div class="chart" style="margin-top:-8px"><h3><span>Yearly average${legend ? " (" + legend + ")" : ""}</span> <span data-readout>tap a bar</span></h3>` +
-    `<svg data-kind="y" viewBox="0 0 ${W} ${H}" data-n="${n}" data-l="${L}" data-r="${R}" data-w="${W}" data-tips='${JSON.stringify(tips)}'>${g}</svg></div>`;
+    `<svg data-kind="y" viewBox="0 0 ${W} ${H}" data-n="${n}" data-l="${L}" data-r="${R}" data-w="${W}" data-tips='${esc(JSON.stringify(tips))}'>${g}</svg></div>`;
 }
 
-function gridY(max, y, L, W, R, nt = 4) {
+// horizontal grid lines with round labels (tick count chosen to divide the nice maximum evenly)
+function gridY(max, y, L, W, R, nt) {
+  const m = max / Math.pow(10, Math.floor(Math.log10(max)));
+  nt = nt || { 1.5: 3, 2.5: 5, 3: 3, 5: 5, 6: 3 }[m] || 4;
   let g = "";
   for (let k = 0; k <= nt; k++) {
     const v = (max * k) / nt, yy = y(v).toFixed(1);
@@ -579,26 +581,32 @@ function gridY(max, y, L, W, R, nt = 4) {
   return g;
 }
 
-function attachSimpleHover(svg) {
+// Show the tooltip of the point (or bar) under the finger/mouse in the chart's heading.
+function attachHover(svg) {
   const tips = JSON.parse(svg.dataset.tips), n = +svg.dataset.n, W = +svg.dataset.w, L = +svg.dataset.l, R = +svg.dataset.r;
   const bars = svg.dataset.kind === "y";
   const readout = svg.parentElement.querySelector("[data-readout]"), orig = readout.textContent;
+  const cursor = svg.querySelector("[data-cursor]");
   const move = (e) => {
     const box = svg.getBoundingClientRect();
-    const px = ((e.clientX - box.left) / box.width) * W;
-    const f = (px - L) / (W - L - R);
+    const f = (((e.clientX - box.left) / box.width) * W - L) / (W - L - R);
     const i = bars ? Math.floor(f * n) : Math.round(f * (n - 1));
-    if (i >= 0 && i < n && tips[i]) readout.textContent = tips[i];
+    if (i < 0 || i >= n || !tips[i]) return;
+    readout.textContent = tips[i];
+    if (cursor) {
+      const xx = L + (i / Math.max(1, n - 1)) * (W - L - R);
+      cursor.setAttribute("x1", xx); cursor.setAttribute("x2", xx); cursor.setAttribute("visibility", "visible");
+    }
   };
   svg.addEventListener("pointermove", move);
   svg.addEventListener("pointerdown", move);
-  svg.addEventListener("pointerleave", () => { readout.textContent = orig; });
+  svg.addEventListener("pointerleave", () => { readout.textContent = orig; cursor?.setAttribute("visibility", "hidden"); });
 }
 
 function chartWidth() { return Math.max(300, Math.round($("charts").clientWidth || 600)); }
 
 function chartSVG(c, vals, t0, opt = {}) {
-  const step = opt.step || HOUR, daily = step === DAY;
+  const daily = opt.step === DAY;
   const W = chartWidth(), H = 140, L = 30, R = 4, T = 8, B = 18;
   const present = vals.filter(v => v != null);
   // daily view: scale to the averages (with headroom) so single spiky hours don't flatten the line
@@ -629,14 +637,7 @@ function chartSVG(c, vals, t0, opt = {}) {
     if (vals[i - 1] == null && vals[i + 1] == null) dots += `<circle cx="${x(i).toFixed(1)}" cy="${y(v).toFixed(1)}" r="2.5" fill="var(--accent)"/>`;
     pen = true;
   });
-  let g = "";
-  const m = max / Math.pow(10, Math.floor(Math.log10(max)));
-  const nt = { 1.5: 3, 2.5: 5, 3: 3, 5: 5, 6: 3 }[m] || 4;
-  for (let k = 0; k <= nt; k++) {
-    const v = (max * k) / nt, yy = y(v).toFixed(1);
-    g += `<line x1="${L}" x2="${W - R}" y1="${yy}" y2="${yy}" stroke="var(--grid)"/>`;
-    g += `<text x="${L - 4}" y="${+yy + 4}" text-anchor="end">${+v.toFixed(2)}</text>`;
-  }
+  let g = gridY(max, y, L, W, R);
   // day ticks at local midnight (or every 6 h for short ranges)
   const tick = vals.length <= 24 ? 3 : vals.length <= 72 ? 12 : vals.length <= 168 ? 24 : 72;
   for (let i = 0; daily && i < vals.length; i++) {
@@ -670,36 +671,15 @@ function chartSVG(c, vals, t0, opt = {}) {
   }
   g = bands + g;
   const last = [...vals].reverse().find(v => v != null);
+  const tips = vals.map((v, i) => {
+    if (daily) return fmtDate.format(new Date(t0 + i * DAY)) + ": " + num(v) + (opt.lo[i] != null ? " (" + num(opt.lo[i]) + "–" + num(opt.hi[i]) + ")" : "");
+    const t = new Date(t0 + i * HOUR);
+    return fmtDay.format(t) + " " + hourLabel(t) + ": " + num(v);
+  });
   return `<div class="chart"><h3>${NAMES[c]} <span data-readout>${last != null ? "last " + num(last) : "no data"}</span></h3>` +
-    `<svg viewBox="0 0 ${W} ${H}" data-t0="${t0}" data-n="${vals.length}" data-l="${L}" data-r="${R}" data-w="${W}" data-step="${step}" data-extra='${opt.lo ? JSON.stringify([opt.lo, opt.hi]) : ""}' data-vals='${JSON.stringify(vals)}'>` +
+    `<svg viewBox="0 0 ${W} ${H}" data-n="${vals.length}" data-l="${L}" data-r="${R}" data-w="${W}" data-tips='${esc(JSON.stringify(tips))}'>` +
     g + area + `<path d="${d}" fill="none" stroke="var(--accent)" stroke-width="1.6" stroke-linejoin="round"/>` + dots +
     `<line data-cursor x1="0" x2="0" y1="${T}" y2="${H - B}" stroke="var(--muted)" visibility="hidden"/></svg></div>`;
-}
-
-function attachHover(svg) {
-  const vals = JSON.parse(svg.dataset.vals), W = +svg.dataset.w, step = +svg.dataset.step,
-    extra = svg.dataset.extra ? JSON.parse(svg.dataset.extra) : null, n = +svg.dataset.n, t0 = +svg.dataset.t0, L = +svg.dataset.l, R = +svg.dataset.r;
-  const readout = svg.parentElement.querySelector("[data-readout]"), orig = readout.textContent;
-  const cursor = svg.querySelector("[data-cursor]");
-  const move = (e) => {
-    const box = svg.getBoundingClientRect();
-    const px = ((e.clientX - box.left) / box.width) * W;
-    const i = Math.round(((px - L) / (W - L - R)) * (n - 1));
-    if (i < 0 || i >= n) return;
-    const xx = L + (i / Math.max(1, n - 1)) * (W - L - R);
-    cursor.setAttribute("x1", xx); cursor.setAttribute("x2", xx); cursor.setAttribute("visibility", "visible");
-    if (step === DAY) {
-      const t = new Date(t0 + i * DAY);
-      readout.textContent = fmtDate.format(t) + ": " + num(vals[i]) + (extra && extra[0][i] != null ? " (" + num(extra[0][i]) + "–" + num(extra[1][i]) + ")" : "");
-      return;
-    }
-    const t = new Date(t0 + i * HOUR);
-    readout.textContent = fmtDay.format(t) + " " + hourLabel(t) + ": " + num(vals[i]);
-  };
-  const leave = () => { cursor.setAttribute("visibility", "hidden"); readout.textContent = orig; };
-  svg.addEventListener("pointermove", move);
-  svg.addEventListener("pointerdown", move);
-  svg.addEventListener("pointerleave", leave);
 }
 
 $("station").addEventListener("change", (e) => select(e.target.value));
@@ -713,17 +693,14 @@ $("ranges").addEventListener("click", (e) => {
   if (!b) return;
   range = Number(b.dataset.h);
   localStorage.setItem("range", range);
+  rerenderCharts();
+});
+function rerenderCharts() {
   const st = stations.find(s => s.code === current);
   if (st && histCache[current]) renderCharts(st, histCache[current]);
-});
+}
 let resizeTimer;
-window.addEventListener("resize", () => {
-  clearTimeout(resizeTimer);
-  resizeTimer = setTimeout(() => {
-    const st = stations.find(s => s.code === current);
-    if (st && histCache[current]) renderCharts(st, histCache[current]);
-  }, 200);
-});
+window.addEventListener("resize", () => { clearTimeout(resizeTimer); resizeTimer = setTimeout(rerenderCharts, 200); });
 init();
 </script>
 </body>

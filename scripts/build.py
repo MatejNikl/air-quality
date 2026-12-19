@@ -225,7 +225,6 @@ def write_daily_site(archive, out_dir, today):
             for i in range(n):
                 e = d.get((first + dt.timedelta(days=i)).isoformat())
                 arr.append(e[:3] if e else None)
-            # leading days without data are dropped by the page anyway; keep arrays aligned
             out[comp] = arr
         with open(os.path.join(out_dir, f"{code}.json"), "w") as f:
             json.dump({"start": first.isoformat(), "series": out}, f, separators=(",", ":"))
@@ -361,7 +360,6 @@ def main():
         for row in parse_csv(now_body.decode("utf-8-sig")):
             add(*row)
 
-    units = {comp: unit for _, comp, unit in series.values()}
     latest = {}
     for st in stations:
         code = st["code"]
@@ -387,7 +385,7 @@ def main():
     with open(os.path.join(data_dir, "stations.json"), "w") as f:
         # series: idRegistration -> [station code, component], so the page can read the raw
         # ČHMÚ CSV it gets live through the Cloudflare Worker.
-        json.dump({"generated": generated, "units": units, "stations": stations,
+        json.dump({"generated": generated, "stations": stations,
                    "series": {str(k): [v[0], v[1]] for k, v in series.items()}}, f,
                   ensure_ascii=False, separators=(",", ":"))
     with open(os.path.join(data_dir, "latest.json"), "w") as f:
