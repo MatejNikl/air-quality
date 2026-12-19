@@ -171,6 +171,7 @@ const $ = (id) => document.getElementById(id);
 const fmtTime = new Intl.DateTimeFormat("cs-CZ", { timeZone: "Europe/Prague", hour: "2-digit", minute: "2-digit" });
 const fmtDay = new Intl.DateTimeFormat("cs-CZ", { timeZone: "Europe/Prague", day: "numeric", month: "numeric" });
 const fmtFull = new Intl.DateTimeFormat("cs-CZ", { timeZone: "Europe/Prague", day: "numeric", month: "numeric", hour: "2-digit", minute: "2-digit" });
+const fmtHour = new Intl.DateTimeFormat("en-GB", { timeZone: "Europe/Prague", hour: "numeric", hourCycle: "h23" });
 const HOUR = 3600e3;
 
 let stations = [], latest = {}, units = {}, generated = null;
@@ -468,7 +469,7 @@ function chartSVG(c, vals, t0) {
   const step = vals.length <= 24 ? 3 : vals.length <= 72 ? 12 : vals.length <= 168 ? 24 : 72;
   for (let i = 0; i < vals.length; i++) {
     const t = new Date(t0 + i * HOUR);
-    const hh = Number(new Intl.DateTimeFormat("en-GB", { timeZone: "Europe/Prague", hour: "numeric", hourCycle: "h23" }).format(t));
+    const hh = Number(fmtHour.format(t));
     const dayIdx = Math.floor((t0 + i * HOUR) / (24 * HOUR));
     const isTick = step < 24 ? hh % step === 0 : hh === 0 && dayIdx % (step / 24) === 0;
     if (!isTick) continue;
