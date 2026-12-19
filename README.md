@@ -29,3 +29,10 @@ python3 -m http.server -d _site 8000
 1. Repository must be public for free GitHub Pages.
 2. Settings → Pages → Build and deployment → Source: **GitHub Actions**.
 3. Actions → "Update data and deploy" → Run workflow (or push to `main`).
+
+## Optional: live relay (Cloudflare Worker)
+
+`worker/worker.js` relays ČHMÚ's newest hourly file to the page with the CORS header ČHMÚ lacks,
+so the page shows a new hour as soon as ČHMÚ publishes it, without waiting for the next GitHub run.
+Deploy it (Cloudflare dashboard → Workers & Pages → Create → Hello World → Edit code → paste → Deploy),
+then put its URL into `LIVE_URL` in `site/index.html`. With `LIVE_URL` empty the page works as before.

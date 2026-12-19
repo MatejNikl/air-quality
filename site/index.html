@@ -164,6 +164,8 @@ function pill(c, v, extra = "") {
   return `<span class="val pill${extra}"${style}>${num(v)}</span>`;
 }
 const STALE_HOURS = 3;
+// Optional Cloudflare Worker that relays ČHMÚ's newest hourly file (see worker/). Empty = not used.
+const LIVE_URL = "";
 
 const $ = (id) => document.getElementById(id);
 const fmtTime = new Intl.DateTimeFormat("cs-CZ", { timeZone: "Europe/Prague", hour: "2-digit", minute: "2-digit" });
@@ -198,6 +200,7 @@ async function init() {
   try {
     const [s, l] = await Promise.all([getJSON("data/stations.json"), getJSON("data/latest.json")]);
     stations = s.stations; units = s.units; latest = l.latest; generated = l.generated;
+    await mergeLive(s.series || {});
   } catch (e) {
     $("status").innerHTML = '<span class="err">Could not load data: ' + e.message + "</span>";
     return;
@@ -208,6 +211,37 @@ async function init() {
   select(here ? nearest().code : (localStorage.getItem("station") || "AREP"));
   updateStatus();
   locate();
+}
+
+// Pull the newest hour straight from ČHMÚ (through the Worker); it may be newer than our last build.
+async function mergeLive(series) {
+  if (!LIVE_URL) return;
+  try {
+    const r = await fetch(LIVE_URL, { cache: "no-cache" });
+    if (!r.ok) return;
+    const text = await r.text();
+    for (const line of text.split("\n").slice(1)) {
+      const [reg, t, type, v] = line.split(",").map(x => x && x.trim());
+      const ser = series[reg];
+      if (!ser || ![8, 9, 10, 11].includes(Number(type))) continue;
+      const [code, comp] = ser;
+      const cur = latest[code]?.[comp];
+      if (!cur || cur.t < t) (latest[code] ||= {})[comp] = { v: parseFloat(v), t, live: true };
+    }
+  } catch (e) { /* the hourly build still works without it */ }
+}
+
+// Append live values newer than the history file so charts reach the newest hour.
+function extendHistory(code, h) {
+  const start = Date.parse(h.start);
+  for (const [comp, l] of Object.entries(latest[code] || {})) {
+    const arr = h.series[comp];
+    if (!arr) continue;
+    const i = Math.round((Date.parse(l.t) - start) / HOUR);
+    if (i < 0) continue;
+    while (arr.length <= i) arr.push(null);
+    if (arr[i] == null) arr[i] = l.v;
+  }
 }
 
 function updateStatus() {
@@ -273,6 +307,7 @@ async function select(code) {
     return;
   }
   if (current !== st.code) return;
+  extendHistory(st.code, h);
   renderLatest(st, h);
   renderCharts(st, h);
 }
@@ -413,10 +448,12 @@ function chartSVG(c, vals, t0) {
   const max = niceMax(Math.max(...present, 1));
   const x = (i) => L + (i / Math.max(1, vals.length - 1)) * (W - L - R);
   const y = (v) => T + (1 - v / max) * (H - T - B);
-  let d = "", pen = false;
+  let d = "", pen = false, dots = "";
   vals.forEach((v, i) => {
     if (v == null) { pen = false; return; }
     d += (pen ? "L" : "M") + x(i).toFixed(1) + " " + y(v).toFixed(1);
+    // a lone hour between gaps would draw nothing, so mark it with a dot
+    if (vals[i - 1] == null && vals[i + 1] == null) dots += `<circle cx="${x(i).toFixed(1)}" cy="${y(v).toFixed(1)}" r="2.5" fill="var(--accent)"/>`;
     pen = true;
   });
   let g = "";
@@ -454,7 +491,7 @@ function chartSVG(c, vals, t0) {
   const last = [...vals].reverse().find(v => v != null);
   return `<div class="chart"><h3>${NAMES[c]} <span data-readout>${last != null ? "last " + num(last) : "no data"}</span></h3>` +
     `<svg viewBox="0 0 ${W} ${H}" data-t0="${t0}" data-n="${vals.length}" data-l="${L}" data-r="${R}" data-w="${W}" data-vals='${JSON.stringify(vals)}'>` +
-    g + `<path d="${d}" fill="none" stroke="var(--accent)" stroke-width="1.6" stroke-linejoin="round"/>` +
+    g + `<path d="${d}" fill="none" stroke="var(--accent)" stroke-width="1.6" stroke-linejoin="round"/>` + dots +
     `<line data-cursor x1="0" x2="0" y1="${T}" y2="${H - B}" stroke="var(--muted)" visibility="hidden"/></svg></div>`;
 }
 

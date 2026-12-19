@@ -256,7 +256,10 @@ def main():
 
     generated = dt.datetime.now(dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
     with open(os.path.join(data_dir, "stations.json"), "w") as f:
-        json.dump({"generated": generated, "units": units, "stations": stations}, f,
+        # series: idRegistration -> [station code, component], so the page can read the raw
+        # ČHMÚ CSV it gets live through the Cloudflare Worker.
+        json.dump({"generated": generated, "units": units, "stations": stations,
+                   "series": {str(k): [v[0], v[1]] for k, v in series.items()}}, f,
                   ensure_ascii=False, separators=(",", ":"))
     with open(os.path.join(data_dir, "latest.json"), "w") as f:
         json.dump({"generated": generated, "latest": latest}, f, separators=(",", ":"))
