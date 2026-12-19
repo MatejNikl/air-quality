@@ -3,7 +3,8 @@ name: Update data and deploy
 on:
   schedule:
     # ČHMÚ publishes each hour's file about 30 minutes after the hour ends.
-    - cron: "40 * * * *"
+    # Several tries per hour, because GitHub often starts scheduled runs late.
+    - cron: "33,45,58 * * * *"
   push:
     branches: [main]
   workflow_dispatch:
