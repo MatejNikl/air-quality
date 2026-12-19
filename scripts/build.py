@@ -23,6 +23,7 @@ import sys
 import time
 import urllib.error
 import urllib.request
+import zoneinfo
 
 BASE = "https://opendata.chmi.cz/air_quality"
 METADATA_URL = f"{BASE}/now/metadata/metadata.json"
@@ -37,6 +38,12 @@ REFRESH_HOURS = 3
 COMPONENT_ORDER = ["PM10", "PM2_5", "NO2", "NOx", "O3", "SO2", "CO"]
 
 COMMUNITY_URL = "https://data.sensor.community/static/v2/data.{period}.json"
+
+LOCAL_TZ = zoneinfo.ZoneInfo("Europe/Prague")
+# Days shown in the long-term (daily average) charts.
+DAILY_SITE_DAYS = 400
+# A day needs at least this many valid hours to get a daily average.
+MIN_HOURS_PER_DAY = 18
 
 UA = "air-quality-page/1.0 (+https://github.com/MatejNikl/air-quality)"
 
@@ -153,11 +160,85 @@ def build_community(path):
     print(f"community sensors: {len(sensors)}", file=sys.stderr)
 
 
+def update_daily_archive(archive_dir, raw_dir, series, first_hour, last_complete_hour):
+    """Compute daily mean/min/max per station and pollutant for every local (Prague) day whose
+    hours all lie between first_hour and last_complete_hour, and merge them into
+    archive_dir/<station>.json as {comp: {"YYYY-MM-DD": [mean, min, max, hours]}}.
+    The archive is committed to the repository, so it keeps growing after ČHMÚ drops old files."""
+    os.makedirs(archive_dir, exist_ok=True)
+    day = first_hour.astimezone(LOCAL_TZ).date()
+    days = []
+    while True:
+        start = dt.datetime.combine(day, dt.time(), LOCAL_TZ).astimezone(dt.timezone.utc)
+        end = dt.datetime.combine(day + dt.timedelta(days=1), dt.time(), LOCAL_TZ).astimezone(dt.timezone.utc)
+        if end - dt.timedelta(hours=1) > last_complete_hour:
+            break
+        if start >= first_hour:
+            days.append((day, start, end))
+        day += dt.timedelta(days=1)
+
+    archive = {}
+    for name in os.listdir(archive_dir):
+        if name.endswith(".json"):
+            with open(os.path.join(archive_dir, name)) as f:
+                archive[name[:-5]] = json.load(f)
+    changed = set()
+    for day, start, end in days:
+        vals = {}
+        h = start
+        while h < end:
+            path = os.path.join(raw_dir, h.strftime("%Y%m%d%H") + ".csv")
+            if os.path.exists(path):
+                with open(path, encoding="utf-8-sig") as f:
+                    for reg, hour, value in parse_csv(f.read()):
+                        s = series.get(reg)
+                        if s and hour == h:
+                            vals.setdefault((s[0], s[1]), []).append(value)
+            h += dt.timedelta(hours=1)
+        key = day.isoformat()
+        for (code, comp), v in vals.items():
+            if len(v) < MIN_HOURS_PER_DAY:
+                continue
+            entry = [round(sum(v) / len(v), 1), round(min(v), 1), round(max(v), 1), len(v)]
+            per = archive.setdefault(code, {}).setdefault(comp, {})
+            if per.get(key) != entry:
+                per[key] = entry
+                changed.add(code)
+    for code in changed:
+        data = {comp: dict(sorted(d.items())) for comp, d in sorted(archive[code].items())}
+        with open(os.path.join(archive_dir, f"{code}.json"), "w") as f:
+            json.dump(data, f, separators=(",", ":"), sort_keys=False)
+            f.write("\n")
+    print(f"daily archive: {len(days)} days checked, {len(changed)} station files updated", file=sys.stderr)
+    return archive
+
+
+def write_daily_site(archive, out_dir, today):
+    """Write data/daily/<station>.json with the last DAILY_SITE_DAYS days as dense arrays."""
+    os.makedirs(out_dir, exist_ok=True)
+    first = today - dt.timedelta(days=DAILY_SITE_DAYS)
+    n = (today - first).days
+    for code, comps in archive.items():
+        out = {}
+        for comp, d in comps.items():
+            arr = []
+            for i in range(n):
+                e = d.get((first + dt.timedelta(days=i)).isoformat())
+                arr.append(e[:3] if e else None)
+            # leading days without data are dropped by the page anyway; keep arrays aligned
+            out[comp] = arr
+        with open(os.path.join(out_dir, f"{code}.json"), "w") as f:
+            json.dump({"start": first.isoformat(), "series": out}, f, separators=(",", ":"))
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--raw", required=True)
     ap.add_argument("--out", required=True)
     ap.add_argument("--days", type=int, default=31)
+    ap.add_argument("--archive", default=os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "archive", "daily"),
+                    help="folder with the committed daily averages")
+    ap.add_argument("--archive-from", help="YYYY-MM-DD: also download hours back to this date to backfill the daily archive")
     args = ap.parse_args()
 
     os.makedirs(args.raw, exist_ok=True)
@@ -182,8 +263,16 @@ def main():
         hours.append(h)
         h += dt.timedelta(hours=1)
 
+    fetch_hours = hours
+    if args.archive_from:
+        h = dt.datetime.combine(dt.date.fromisoformat(args.archive_from), dt.time(), LOCAL_TZ).astimezone(dt.timezone.utc)
+        fetch_hours = []
+        while h <= now:
+            fetch_hours.append(h)
+            h += dt.timedelta(hours=1)
+
     todo = []
-    for h in hours:
+    for h in fetch_hours:
         stamp = h.strftime("%Y%m%d%H")
         path = os.path.join(args.raw, f"{stamp}.csv")
         fresh = h >= now - dt.timedelta(hours=REFRESH_HOURS)
@@ -201,6 +290,10 @@ def main():
     with concurrent.futures.ThreadPoolExecutor(max_workers=4) as pool:
         list(pool.map(download, todo))
     downloaded = len(todo)
+
+    # Daily averages for all complete days we have raw files for (ČHMÚ publishes ~30 min after the hour).
+    archive = update_daily_archive(args.archive, args.raw, series, fetch_hours[0], now - dt.timedelta(hours=2))
+    write_daily_site(archive, os.path.join(data_dir, "daily"), now.astimezone(LOCAL_TZ).date())
 
     # Drop raw files older than the window so the cache does not grow forever.
     oldest = start.strftime("%Y%m%d%H")

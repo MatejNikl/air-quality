@@ -10,7 +10,7 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: read
+  contents: write  # to commit the daily archive
   pages: write
   id-token: write
 
@@ -35,6 +35,18 @@ jobs:
 
       - name: Download data and build site
         run: python3 scripts/build.py --raw raw --out _site
+
+      # Each finished day's averages are committed, so long-term history keeps growing.
+      - name: Commit daily archive
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898283+github-actions[bot]@users.noreply.github.com"
+          git add archive
+          if ! git diff --cached --quiet; then
+            git commit -m "Daily archive update"
+            git pull --rebase origin main
+            git push origin HEAD:main
+          fi
 
       - name: Save raw data cache
         uses: actions/cache/save@v4
