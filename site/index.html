@@ -53,8 +53,8 @@
   .chart h3 { font-size: .9rem; margin: 0 0 2px; display: flex; justify-content: space-between; gap: 8px; white-space: nowrap; }
   .chart h3 span { font-weight: 400; color: var(--muted); font-variant-numeric: tabular-nums;
                    min-width: 0; overflow: hidden; text-overflow: ellipsis; }
-  svg { width: 100%; height: auto; display: block; touch-action: pan-y; }
-  svg text { fill: var(--muted); font-size: 11px; }
+  .chart svg { width: 100%; height: auto; display: block; touch-action: pan-y; }
+  .chart svg text { fill: var(--muted); font-size: 11px; }
   .err { color: var(--bad); }
   a { color: var(--accent); }
   footer { margin-top: 24px; }
@@ -68,7 +68,12 @@
   <section class="card">
     <div class="row">
       <select id="station" aria-label="Station"></select>
-      <button id="locate" type="button" title="Find the nearest station">📍 Nearest</button>
+      <button id="locate" type="button" title="Use my location">📍 Me</button>
+      <button id="mapBtn" type="button" title="Pick a place on the map">🗺 Map</button>
+    </div>
+    <div id="mapBox" hidden>
+      <div id="map" style="height:60vh;margin-top:10px;border-radius:8px"></div>
+      <div class="muted small" style="margin-top:4px">Tap anywhere to see air quality there, or tap a station dot. Dots are coloured by the station's latest rating.</div>
     </div>
     <div class="muted" id="stationInfo" style="margin-top:8px"></div>
   </section>
@@ -264,7 +269,8 @@ function extendHistory(code, h) {
 function updateStatus() {
   const newest = Object.values(latest).flatMap(o => Object.values(o).map(x => x.t)).sort().pop();
   let s = newest ? "Newest data: " + fmtDay.format(new Date(newest)) + " " + hourLabel(newest) + "." : "";
-  if (here) s += " Your location: " + here.lat.toFixed(3) + ", " + here.lon.toFixed(3) + (here.saved ? " (last known)" : "") + ".";
+  if (here?.picked) s += " Showing a place picked on the map (" + here.lat.toFixed(3) + ", " + here.lon.toFixed(3) + "). Tap 📍 Me to go back to your location.";
+  else if (here) s += " Your location: " + here.lat.toFixed(3) + ", " + here.lon.toFixed(3) + (here.saved ? " (last known)" : "") + ".";
   $("status").textContent = s;
 }
 
@@ -296,6 +302,7 @@ function locate() {
   navigator.geolocation.getCurrentPosition((p) => {
     $("locate").disabled = false;
     here = { lat: p.coords.latitude, lon: p.coords.longitude };
+    if (pickMarker) { pickMarker.remove(); pickMarker = null; }
     localStorage.setItem("here", JSON.stringify({ ...here, saved: true }));
     fillSelect();
     select(nearest().code);
@@ -303,6 +310,7 @@ function locate() {
   }, (err) => {
     $("locate").disabled = false;
     updateStatus();
+    if (here?.picked) return;
     $("status").textContent += " Location unavailable (" + err.message + "), pick a station from the list.";
   }, { enableHighAccuracy: false, timeout: 15000, maximumAge: 5 * 60e3 });
 }
@@ -316,6 +324,7 @@ async function select(code) {
     .filter(Boolean).join(" · ");
   renderNearest();
   renderCommunity(here || st);
+  if (map && !$("mapBox").hidden) drawStations();
   $("latestBody").innerHTML = '<tr><td colspan="4" class="muted">Loading…</td></tr>';
   let h;
   try {
@@ -450,7 +459,7 @@ async function renderCommunity(pos) {
   }).join("");
   const newest = list.map(s => s.t).sort().pop();
   const t = new Date(newest.replace(" ", "T") + "Z");
-  $("communityNote").textContent = `Within ${COMMUNITY_KM} km of ${here ? "you" : "the station"}. "Now" = 5-minute reading, last at ${fmtTime.format(t)}. ` +
+  $("communityNote").textContent = `Within ${COMMUNITY_KM} km of ${here?.picked ? "the picked place" : here ? "you" : "the station"}. "Now" = 5-minute reading, last at ${fmtTime.format(t)}. ` +
     "Cheap sensors can be off by 2–3× and read high in fog; compare each with its own averages. ↑ = clearly above its 24 h average. Colours as above (PM2.5).";
 }
 
@@ -716,6 +725,75 @@ function chartSVG(c, vals, t0, opt = {}) {
 
 $("station").addEventListener("change", (e) => select(e.target.value));
 $("locate").addEventListener("click", locate);
+$("mapBtn").addEventListener("click", toggleMap);
+
+// ---- map picker (Leaflet + OpenStreetMap, loaded only when first opened) ----
+let map = null, pickMarker = null, stationLayer = null;
+function loadLeaflet() {
+  if (window.L) return Promise.resolve();
+  // wait for both the stylesheet and the script, or the map measures itself wrongly
+  const add = (el) => new Promise((ok, fail) => { el.onload = ok; el.onerror = fail; document.head.appendChild(el); });
+  const css = Object.assign(document.createElement("link"), { rel: "stylesheet", href: "vendor/leaflet/leaflet.css" });
+  const js = Object.assign(document.createElement("script"), { src: "vendor/leaflet/leaflet.js" });
+  return Promise.all([add(css), add(js)]);
+}
+// worst current rating of a station, for the dot colour (grey = no fresh rated data)
+function stationLevel(st) {
+  let worst = null;
+  for (const c of st.comps) {
+    const l = latest[st.code]?.[c];
+    if (!l || !isFresh(l.t) || isNoisy(st, c)) continue;
+    const lv = level(c, l.v);
+    if (lv != null && (worst == null || lv > worst)) worst = lv;
+  }
+  return worst;
+}
+async function toggleMap() {
+  const box = $("mapBox");
+  box.hidden = !box.hidden;
+  $("mapBtn").classList.toggle("on", !box.hidden);
+  if (box.hidden) return;
+  try { await loadLeaflet(); } catch (e) { box.innerHTML = '<p class="err">Could not load the map.</p>'; return; }
+  const center = here || stations.find(s => s.code === current) || { lat: 49.8, lon: 15.5 };
+  if (!map) {
+    map = L.map("map", { zoomControl: true }).setView([center.lat, center.lon], here ? 11 : 8);
+    L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
+      maxZoom: 18, attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>',
+    }).addTo(map);
+    map.on("click", (e) => pickPlace(e.latlng.lat, e.latlng.lng));
+  } else {
+    map.invalidateSize();
+    map.setView([center.lat, center.lon], map.getZoom());
+  }
+  drawStations();
+  if (here?.picked) showPick();
+}
+function drawStations() {
+  if (stationLayer) stationLayer.remove();
+  stationLayer = L.layerGroup().addTo(map);
+  for (const st of stations) {
+    const lv = stationLevel(st);
+    L.circleMarker([st.lat, st.lon], {
+      radius: 8, weight: st.code === current ? 3 : 1, color: st.code === current ? "#0f172a" : "#334155",
+      fillColor: lv == null ? "#94a3b8" : LEVELS[lv].bg, fillOpacity: 0.9, bubblingMouseEvents: false,
+    }).bindTooltip(st.name + (lv == null ? "" : " · " + LEVELS[lv].name))
+      .on("click", () => pickPlace(st.lat, st.lon))
+      .addTo(stationLayer);
+  }
+}
+function showPick() {
+  if (pickMarker) pickMarker.remove();
+  pickMarker = L.circleMarker([here.lat, here.lon], { radius: 6, color: "#2563eb", weight: 3, fillColor: "#fff", fillOpacity: 1 }).addTo(map);
+}
+// View the page as if standing at this place (the real location stays saved for 📍 Me).
+function pickPlace(lat, lon) {
+  here = { lat, lon, picked: true };
+  fillSelect();
+  select(nearest().code);
+  updateStatus();
+  showPick();
+  drawStations();
+}
 $("nearestBody").addEventListener("click", (e) => {
   const a = e.target.closest("a[data-code]");
   if (a) { e.preventDefault(); select(a.dataset.code); }
