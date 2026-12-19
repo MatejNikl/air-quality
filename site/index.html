@@ -43,6 +43,11 @@
   .val { font-size: 1.15rem; font-weight: 600; }
   .up { font-weight: 700; }
   tr[data-comp] { cursor: pointer; }
+  td.sp { width: 100px; padding-right: 6px; }
+  .spark { width: 96px; height: 34px; display: block; margin-left: auto; }
+  .src { color: var(--accent); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 34vw; }
+  .chart .lim { margin-top: 2px; }
+  td.num .small { font-weight: 400; white-space: normal; display: inline-block; line-height: 1.2; margin-top: 2px; }
   .flash { animation: flash 1.4s ease-out; border-radius: 8px; }
   @keyframes flash { from { background: color-mix(in srgb, var(--accent) 22%, transparent); } to { background: transparent; } }
   .pill { display: inline-block; min-width: 3.2em; text-align: center; padding: 1px 8px; border-radius: 999px; }
@@ -90,19 +95,11 @@
     <h2 data-i18n="latestH"></h2>
     <div id="summary"></div>
     <table>
-      <thead><tr><th data-i18n="thPollutant"></th><th class="num" data-i18n="thLastHour"></th><th class="num" data-i18n="th24"></th><th data-i18n="thRating"></th></tr></thead>
+      <thead><tr><th data-i18n="thPollutant"></th><th class="num" data-i18n="thTrend"></th><th class="num" data-i18n="thLastHour"></th></tr></thead>
       <tbody id="latestBody"></tbody>
     </table>
     <div class="muted" id="latestNote" style="margin-top:6px"></div>
     <div class="legend" id="legend"></div>
-  </section>
-
-  <section class="card" id="nearestCard" hidden>
-    <h2 data-i18n="nearestH"></h2>
-    <table>
-      <thead><tr><th data-i18n="thPollutant"></th><th class="num" data-i18n="thLastHour"></th><th data-i18n="thStation"></th></tr></thead>
-      <tbody id="nearestBody"></tbody>
-    </table>
   </section>
 
   <section class="card">
@@ -143,7 +140,7 @@ const I18N = {
     mapBtn: "🗺 Map", mapTitle: "Pick a place on the map",
     mapHint: "Tap anywhere to see air quality there, or tap a station dot. Dots are coloured by the station's latest rating.",
     latestH: "Latest measurements", thPollutant: "Pollutant", thLastHour: "Last hour", th24: "24 h avg", thRating: "Rating",
-    nearestH: "Nearest station for each pollutant", thStation: "Station", historyH: "History", r1y: "1 y", rAll: "All",
+    thTrend: "24 h", otherNote: " Pollutants this station doesn't measure come from the nearest station that does (named in blue under the pollutant).", historyH: "History", r1y: "1 y", rAll: "All",
     communityH: "Community sensors nearby", communitySub: "· live, approximate", thSensor: "Sensor", thPmNow: "PM2.5 now", th1h: "1 h avg",
     footer: 'Hourly averages measured by ČHMÚ stations, unverified operational data. Source: <a href="https://opendata.chmi.cz/air_quality/">ČHMÚ open data</a> (CC BY 4.0). ' +
       'Times are local. Values in µg/m³. Community sensors: <a href="https://sensor.community">sensor.community</a> (ODbL), low-cost devices, useful for spotting changes rather than exact values. ' +
@@ -183,7 +180,7 @@ const I18N = {
     mapBtn: "🗺 Mapa", mapTitle: "Vybrat místo na mapě",
     mapHint: "Klepněte kamkoli na mapu a uvidíte kvalitu ovzduší v tom místě, nebo klepněte na tečku stanice. Barva tečky odpovídá aktuálnímu hodnocení stanice.",
     latestH: "Aktuální měření", thPollutant: "Látka", thLastHour: "Poslední hodina", th24: "Průměr 24 h", thRating: "Hodnocení",
-    nearestH: "Nejbližší stanice pro každou látku", thStation: "Stanice", historyH: "Historie", r1y: "1 r", rAll: "Vše",
+    thTrend: "24 h", otherNote: " Látky, které tato stanice neměří, jsou z nejbližší stanice, která je měří (modře pod názvem látky).", historyH: "Historie", r1y: "1 r", rAll: "Vše",
     communityH: "Komunitní senzory poblíž", communitySub: "· živě, orientačně", thSensor: "Senzor", thPmNow: "PM2.5 teď", th1h: "Průměr 1 h",
     footer: 'Hodinové průměry naměřené stanicemi ČHMÚ, neověřená operativní data. Zdroj: <a href="https://opendata.chmi.cz/air_quality/">otevřená data ČHMÚ</a> (CC BY 4.0). ' +
       'Časy jsou místní. Hodnoty v µg/m³. Komunitní senzory: <a href="https://sensor.community">sensor.community</a> (ODbL), levná čidla, vhodná spíš pro zachycení změn než přesných hodnot. ' +
@@ -423,15 +420,14 @@ async function select(code) {
   $("station").value = current;
   $("stationInfo").textContent = [st.region, st.type, st.alt, here ? t("fromYou", fmtKm(km(here, st))) : null]
     .filter(Boolean).join(" · ");
-  renderNearest();
   renderCommunity(here || st);
   if (map && !$("mapBox").hidden) drawStations();
-  $("latestBody").innerHTML = '<tr><td colspan="4" class="muted">' + t("loading") + "</td></tr>";
+  $("latestBody").innerHTML = '<tr><td colspan="3" class="muted">' + t("loading") + "</td></tr>";
   let h;
   try {
     h = histCache[current] || (histCache[current] = await getJSON("data/history/" + current + ".json"));
   } catch (e) {
-    $("latestBody").innerHTML = '<tr><td colspan="4" class="err">' + e.message + "</td></tr>";
+    $("latestBody").innerHTML = '<tr><td colspan="3" class="err">' + e.message + "</td></tr>";
     return;
   }
   if (current !== st.code) return;
@@ -451,58 +447,96 @@ function smooth3(arr) {
 
 function avg(arr) { const v = arr.filter(x => x != null); return v.length >= arr.length * 0.75 ? v.reduce((a, b) => a + b, 0) / v.length : null; }
 
-function renderLatest(st, h) {
-  const rows = [];
-  let oldest = null, worst = null;
-  for (const c of st.comps) {
-    let l = latest[st.code]?.[c];
-    const series = h.series[c] || [];
-    const a24 = avg(series.slice(-24));
-    const noisy = isNoisy(st, c);
-    if (l && noisy) {
-      const i = Math.round((Date.parse(l.t) - Date.parse(h.start)) / HOUR);
-      const sm = smooth3(series.slice(Math.max(0, i - 2), i + 1)).pop();
-      if (sm != null) l = { ...l, v: sm };
+// One row per pollutant: the selected station's value, or (if it doesn't measure it / has no recent value)
+// the nearest station that does, named under the pollutant. Each row has a 24 h sparkline.
+function rowSources(st) {
+  const ref = here || st, out = [];
+  for (const c of Object.keys(NAMES)) {
+    const own = latest[st.code]?.[c];
+    if (own && isFresh(own.t)) { out.push({ c, st }); continue; }
+    let best = null;
+    for (const o of stations) {
+      const l = latest[o.code]?.[c];
+      if (o === st || !l || !isFresh(l.t) || isNoisy(o, c)) continue;   // prefer reliable hourly values
+      const d = km(ref, o);
+      if (!best || d < best.d) best = { c, st: o, d };
     }
-    const lim = LIMITS[c];
+    if (best) out.push(best);
+    else if (st.comps.includes(c)) out.push({ c, st });   // only an old value: show it with its time
+  }
+  return out;
+}
+
+// latest value for the row; noisy PM series use the trailing 3 h average
+function rowValue(st, c, h) {
+  const l = latest[st.code]?.[c];
+  if (!l || !h || !isNoisy(st, c)) return l;
+  const series = h.series[c] || [];
+  const i = Math.round((Date.parse(l.t) - Date.parse(h.start)) / HOUR);
+  const sm = smooth3(series.slice(Math.max(0, i - 2), i + 1)).pop();
+  return sm != null ? { ...l, v: sm } : l;
+}
+
+function last24(st, c, h) {
+  const s = (h?.series[c] || []).slice(-26);
+  return (isNoisy(st, c) ? smooth3(s) : s).slice(-24);
+}
+
+function sparkSVG(c, vals) {
+  const W = 104, H = 34, T = 2, B = 2;
+  const present = vals.filter(v => v != null);
+  if (!present.length) return '<span class="muted small">–</span>';
+  const max = niceMax(Math.max(...present, 1));
+  const x = (i) => (i / Math.max(1, vals.length - 1)) * (W - 4) + 1;
+  const y = (v) => T + (1 - v / max) * (H - T - B);
+  let d = "", pen = false, lastI = -1;
+  vals.forEach((v, i) => {
+    if (v == null) { pen = false; return; }
+    d += (pen ? "L" : "M") + x(i).toFixed(1) + " " + y(v).toFixed(1); pen = true; lastI = i;
+  });
+  const lv = level(c, vals[lastI]);
+  return `<svg class="spark" viewBox="0 0 ${W} ${H}" aria-hidden="true">` + bandsSVG(c, max, y, 0, W, 0) +
+    `<path d="${d}" fill="none" stroke="var(--accent)" stroke-width="1.5" stroke-linejoin="round"/>` +
+    `<circle cx="${x(lastI).toFixed(1)}" cy="${y(vals[lastI]).toFixed(1)}" r="3" fill="${lv != null ? LEVELS[lv].bg : "var(--accent)"}" stroke="var(--text)" stroke-width="0.8"/></svg>`;
+}
+
+function renderLatest(st, h) {
+  const rows = [], later = [];
+  let oldest = null, worst = null, other = false, noisyShown = false;
+  for (const { c, st: src, d } of rowSources(st)) {
+    const own = src === st;
+    const sh = own ? h : histCache[src.code];
+    const l = rowValue(src, c, sh);
+    const noisy = isNoisy(src, c);
+    noisyShown ||= noisy;
     const stale = l && !isFresh(l.t);
     if (l && !stale && (!oldest || l.t < oldest)) oldest = l.t;
     const lv = l && !stale ? level(c, l.v) : null;
     if (lv != null && (!worst || lv > worst.lv)) worst = { lv, c, v: l.v };
-    rows.push('<tr data-comp="' + c + '"><td><b>' + NAMES[c] + "</b>" + (lim ? '<br><span class="muted small">' + t("limit") + " " + t("lim_" + c) + "</span>" : "") + "</td>" +
-      '<td class="num">' + (l ? pill(c, l.v) : "–") + (noisy ? '<br><span class="muted small">' + t("avg3") + "</span>" : "") +
-      (stale ? '<br><span class="muted small">' + fmtFull.format(new Date(l.t)) + "</span>" : "") + "</td>" +
-      '<td class="num">' + num(a24) + "</td>" +
-      "<td>" + (lv != null ? LEVELS[lv].name : '<span class="muted small">' + (BANDS[c] ? "" : t("notRated")) + "</span>") + "</td></tr>");
+    if (!own) { other = true; if (!sh) later.push(src); }
+    const vals = sh ? last24(src, c, sh) : null;
+    rows.push('<tr data-comp="' + c + '" data-code="' + esc(src.code) + '"><td><b>' + NAMES[c] + "</b>" +
+      (own ? "" : '<div class="small src">' + esc(src.name) + "</div>" + '<div class="small src">' + fmtKm(d) + " km</div>") + "</td>" +
+      '<td class="sp" id="sp-' + c + '">' + (vals ? sparkSVG(c, vals) : "") +
+      '<div class="muted small" style="text-align:right">⌀ ' + (vals ? num(avg(vals)) : "…") + "</div></td>" +
+      '<td class="num">' + (l ? pill(c, l.v) : "–") +
+      (lv != null ? '<br><span class="small">' + LEVELS[lv].name + "</span>" : BANDS[c] ? "" : '<br><span class="muted small">' + t("notRated") + "</span>") +
+      (noisy ? '<br><span class="muted small">' + t("avg3") + "</span>" : "") +
+      (stale ? '<br><span class="muted small">' + fmtFull.format(new Date(l.t)) + "</span>" : "") + "</td></tr>");
   }
-  $("latestBody").innerHTML = rows.join("") || '<tr><td colspan="4" class="muted">' + t("noData") + '</td></tr>';
+  $("latestBody").innerHTML = rows.join("") || '<tr><td colspan="3" class="muted">' + t("noData") + '</td></tr>';
   $("latestNote").textContent = (oldest ? t("lastHourNote", hourLabel(oldest)) : t("noRecentStation")) +
-    (st.comps.some(c => isNoisy(st, c)) ? t("noisyNote") : "");
+    (other ? t("otherNote") : "") + (noisyShown ? t("noisyNote") : "");
   if (worst) {
     const L = LEVELS[worst.lv];
     $("summary").innerHTML = `<div class="summary" style="background:${L.bg};color:${L.fg}"><b>${L.name}</b> · ${t("worstIs")} ${NAMES[worst.c]}<br>${L.advice}</div>`;
   } else $("summary").innerHTML = "";
   $("legend").innerHTML = LEVELS.map(L => `<span style="background:${L.bg};color:${L.fg}">${L.name}</span>`).join("");
-}
-
-function renderNearest() {
-  if (!here) { $("nearestCard").hidden = true; return; }
-  const rows = [];
-  for (const c of Object.keys(NAMES)) {
-    let best = null;
-    for (const st of stations) {
-      const l = latest[st.code]?.[c];
-      if (!l || !isFresh(l.t) || isNoisy(st, c)) continue;   // prefer a station with reliable hourly values
-      const d = km(here, st);
-      if (!best || d < best.d) best = { st, d, l };
-    }
-    if (!best) continue;
-    rows.push('<tr data-comp="' + c + '" data-code="' + esc(best.st.code) + '"><td><b>' + NAMES[c] + '</b></td><td class="num">' + pill(c, best.l.v) + "</td>" +
-      '<td><a href="#" data-code="' + esc(best.st.code) + '">' + esc(best.st.name) + '</a> <span class="muted">' +
-      fmtKm(best.d) + " km</span></td></tr>");
-  }
-  $("nearestBody").innerHTML = rows.join("");
-  $("nearestCard").hidden = false;
+  // other stations' histories arrive later; redraw once they are in
+  if (later.length) Promise.allSettled([...new Set(later)].map(async (o) => {
+    const oh = histCache[o.code] || (histCache[o.code] = await getJSON("data/history/" + o.code + ".json"));
+    extendHistory(o.code, oh);
+  })).then(() => { if (current === st.code) renderLatest(st, h); });
 }
 
 // ---- sensor.community: live 5-min values fetched directly, 1 h / 24 h averages from our build ----
@@ -512,7 +546,7 @@ const COMMUNITY_KM = 3;
 async function renderCommunity(pos) {
   const req = ++communityReq;
   $("communityCard").hidden = false;
-  $("communityBody").innerHTML = '<tr><td colspan="4" class="muted">' + t("loading") + "</td></tr>";
+  $("communityBody").innerHTML = '<tr><td colspan="3" class="muted">' + t("loading") + "</td></tr>";
   $("communityNote").textContent = "";
   let live;
   try {
@@ -525,7 +559,7 @@ async function renderCommunity(pos) {
     live = l; communityAvg = a;
     if (communityLive.data !== l) communityLive = { key, at: Date.now(), data: l };
   } catch (e) {
-    if (req === communityReq) $("communityBody").innerHTML = '<tr><td colspan="4" class="err">' + t("communityErr") + '</td></tr>';
+    if (req === communityReq) $("communityBody").innerHTML = '<tr><td colspan="3" class="err">' + t("communityErr") + '</td></tr>';
     return;
   }
   if (req !== communityReq) return;
@@ -825,7 +859,8 @@ function chartSVG(c, vals, t0, opt = {}) {
   return `<div class="chart" id="chart-${c}"><h3>${NAMES[c]}${opt.raw ? ' <span class="small">' + t("smoothed") + "</span>" : ""} <span data-readout>${last != null ? t("last") + " " + num(last) : t("noDataShort")}</span></h3>` +
     `<svg viewBox="0 0 ${W} ${H}" data-n="${vals.length}" data-l="${L}" data-r="${R}" data-w="${W}" data-tips='${esc(JSON.stringify(tips))}'>` +
     g + area + rawPath + `<path d="${d}" fill="none" stroke="var(--accent)" stroke-width="1.6" stroke-linejoin="round"/>` + dots +
-    `<line data-cursor x1="0" x2="0" y1="${T}" y2="${H - B}" stroke="var(--muted)" visibility="hidden"/></svg></div>`;
+    `<line data-cursor x1="0" x2="0" y1="${T}" y2="${H - B}" stroke="var(--muted)" visibility="hidden"/></svg>` +
+    (LIMITS[c] && !daily ? '<div class="muted small lim">' + t("limit") + " " + t("lim_" + c) + "</div>" : "") + "</div>";
 }
 
 $("station").addEventListener("change", (e) => select(e.target.value));
@@ -918,14 +953,10 @@ async function showChart(comp) {
   el.scrollIntoView({ behavior: "smooth", block: "center" });
   el.classList.remove("flash"); void el.offsetWidth; el.classList.add("flash");
 }
-$("latestBody").addEventListener("click", (e) => {
-  const tr = e.target.closest("tr[data-comp]");
-  if (tr) showChart(tr.dataset.comp);
-});
-$("nearestBody").addEventListener("click", async (e) => {
+// (a row from another station switches to that station first)
+$("latestBody").addEventListener("click", async (e) => {
   const tr = e.target.closest("tr[data-comp]");
   if (!tr) return;
-  e.preventDefault();
   if (tr.dataset.code !== current) await select(tr.dataset.code);
   showChart(tr.dataset.comp);
 });
