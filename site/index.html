@@ -165,7 +165,7 @@ function pill(c, v, extra = "") {
 }
 const STALE_HOURS = 3;
 // Optional Cloudflare Worker that relays ČHMÚ's newest hourly file (see worker/). Empty = not used.
-const LIVE_URL = "";
+const LIVE_URL = "https://air-quality-relay.matejnikl1.workers.dev/now";
 
 const $ = (id) => document.getElementById(id);
 const fmtTime = new Intl.DateTimeFormat("cs-CZ", { timeZone: "Europe/Prague", hour: "2-digit", minute: "2-digit" });
