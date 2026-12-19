@@ -158,7 +158,8 @@ const I18N = {
     lim_PM10: "50 (24 h avg)", lim_PM2_5: "20 (annual avg)", lim_NO2: "200 (1 h)", lim_SO2: "350 (1 h)", lim_O3: "180 (1 h info threshold)", lim_CO: "10 000 (8 h avg)",
     exc_PM10: "days >50", exc_NO2: "h >200", exc_SO2: "days >125", exc_O3: "days >120",
     loadErr: (m) => "Could not load data: " + m,
-    newest: (d) => "Newest data: " + d + ".",
+    newest: (d) => "Newest data: " + d + ".", lateData: " ČHMÚ hasn't published newer data yet (usually ~30 min after the hour).",
+    liveDown: " Live feed unavailable, showing the last hourly build.",
     picked: (p) => " Showing a place picked on the map (" + p + "). Tap 📍 Me to go back to your location.",
     yourLoc: (p, saved) => " Your location: " + p + (saved ? " (last known)" : "") + ".",
     noLoc: (m) => " Location unavailable (" + m + "), pick a station from the list.",
@@ -198,7 +199,8 @@ const I18N = {
     lim_PM10: "50 (průměr 24 h)", lim_PM2_5: "20 (roční průměr)", lim_NO2: "200 (1 h)", lim_SO2: "350 (1 h)", lim_O3: "180 (1 h, informační práh)", lim_CO: "10 000 (průměr 8 h)",
     exc_PM10: "dní >50", exc_NO2: "h >200", exc_SO2: "dní >125", exc_O3: "dní >120",
     loadErr: (m) => "Data se nepodařilo načíst: " + m,
-    newest: (d) => "Nejnovější data: " + d + ".",
+    newest: (d) => "Nejnovější data: " + d + ".", lateData: " ČHMÚ zatím novější data nezveřejnil (obvykle ~30 min po celé hodině).",
+    liveDown: " Živá data nejsou dostupná, zobrazuje se poslední hodinové sestavení.",
     picked: (p) => " Zobrazeno místo vybrané na mapě (" + p + "). Klepnutím na 📍 Já se vrátíte ke své poloze.",
     yourLoc: (p, saved) => " Vaše poloha: " + p + (saved ? " (naposledy známá)" : "") + ".",
     noLoc: (m) => " Poloha není dostupná (" + m + "), vyberte stanici ze seznamu.",
@@ -295,7 +297,7 @@ const fmtMonth = new Intl.DateTimeFormat("cs-CZ", { timeZone: "UTC", day: "numer
 const fmtDate = new Intl.DateTimeFormat("cs-CZ", { timeZone: "UTC", day: "numeric", month: "numeric", year: "numeric" });
 const dailyCache = {};
 
-let stations = [], latest = {};
+let stations = [], latest = {}, seriesMap = {}, liveOk = false;
 let here = null;            // {lat, lon}
 let current = null;         // selected station code
 let range = Number(localStorage.getItem("range") || 72);
@@ -306,7 +308,7 @@ async function load(kind, code) {
   const cache = { history: histCache, daily: dailyCache, longterm: longCache }[kind];
   if (!cache[code]) {
     const d = await getJSON("data/" + kind + "/" + code + ".json");
-    if (kind === "history") extendHistory(code, d);
+    if (kind === "history") { await fillBuildGap(code, d); extendHistory(code, d); }
     cache[code] = d;
   }
   return cache[code];
@@ -343,8 +345,8 @@ async function init() {
   applyStatic();
   try {
     const [s, l] = await Promise.all([getJSON("data/stations.json"), getJSON("data/latest.json")]);
-    stations = s.stations; latest = l.latest;
-    await mergeLive(s.series || {});
+    stations = s.stations; latest = l.latest; seriesMap = s.series || {};
+    await mergeLive(seriesMap);
   } catch (e) {
     $("status").innerHTML = '<span class="err">' + esc(t("loadErr", e.message)) + "</span>";
     return;
@@ -363,16 +365,48 @@ async function mergeLive(series) {
   try {
     const r = await fetch(LIVE_URL, { cache: "no-cache", signal: AbortSignal.timeout(4000) });
     if (!r.ok) return;
-    const text = await r.text();
-    for (const line of text.split("\n").slice(1)) {
-      const [reg, ts, type, v] = line.split(",").map(x => x && x.trim());
-      const ser = series[reg];
-      if (!ser || ![8, 9, 10, 11].includes(Number(type))) continue;
-      const [code, comp] = ser;
+    for (const { code, comp, v, ts } of parseHourly(await r.text(), series)) {
       const cur = latest[code]?.[comp];
-      if (!cur || cur.t < ts) (latest[code] ||= {})[comp] = { v: parseFloat(v), t: ts };
+      if (!cur || cur.t < ts) (latest[code] ||= {})[comp] = { v, t: ts };
     }
+    liveOk = true;
   } catch (e) { /* the hourly build still works without it */ }
+}
+
+// valid rows of a ČHMÚ hourly CSV (8-11 = valid value types; 6 = invalid, e.g. calibration)
+function parseHourly(text, series) {
+  const out = [];
+  for (const line of text.split("\n").slice(1)) {
+    const [reg, ts, type, v] = line.split(",").map(x => x && x.trim());
+    const ser = series[reg];
+    if (ser && [8, 9, 10, 11].includes(Number(type))) out.push({ code: ser[0], comp: ser[1], v: parseFloat(v), ts });
+  }
+  return out;
+}
+
+// If the hourly GitHub build ran late, fetch the hours between its end and the newest live hour
+// straight from ČHMÚ (through the Worker), so the charts have no artificial gaps.
+const hourFiles = {};
+function fetchHour(ms) {
+  const key = new Date(ms).toISOString().slice(0, 13).replace(/[-T]/g, "");
+  return hourFiles[key] ||= fetch(LIVE_URL.replace(/\/now$/, "/hour/") + key, { signal: AbortSignal.timeout(6000) })
+    .then(r => r.ok ? r.text() : "").then(text => parseHourly(text, seriesMap)).catch(() => []);
+}
+async function fillBuildGap(code, h) {
+  if (!LIVE_URL || !liveOk) return;
+  const start = Date.parse(h.start);
+  const end = start + (Math.max(0, ...Object.values(h.series).map(a => a.length)) - 1) * HOUR;
+  const newest = Math.max(...Object.values(latest[code] || {}).map(x => Date.parse(x.t)));
+  const hours = [];
+  for (let t = Math.max(end + HOUR, newest - 24 * HOUR); t < newest; t += HOUR) hours.push(t);
+  for (const rows of await Promise.all(hours.map(fetchHour)))
+    for (const { code: c, comp, v, ts } of rows) {
+      const arr = c === code && h.series[comp];
+      if (!arr) continue;
+      const i = Math.round((Date.parse(ts) - start) / HOUR);
+      while (arr.length <= i) arr.push(null);
+      if (arr[i] == null) arr[i] = v;
+    }
 }
 
 // Append live values newer than the history file so charts reach the newest hour.
@@ -391,6 +425,8 @@ function extendHistory(code, h) {
 function updateStatus() {
   const newest = Object.values(latest).flatMap(o => Object.values(o).map(x => x.t)).sort().pop();
   let s = newest ? t("newest", fmtDay.format(new Date(newest)) + " " + hourLabel(newest)) : "";
+  if (LIVE_URL && !liveOk) s += t("liveDown");
+  else if (newest && Date.now() - (Date.parse(newest) + HOUR) > 100 * 60e3) s += t("lateData");
   const p = here ? here.lat.toFixed(3) + ", " + here.lon.toFixed(3) : "";
   if (here?.picked) s += t("picked", p);
   else if (here) s += t("yourLoc", p, here.saved);
