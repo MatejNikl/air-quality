@@ -53,6 +53,7 @@
   td.nm .small { line-height: 1.25; }
   .src { color: var(--accent); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 34vw; }
   .chart .lim { margin-top: 2px; }
+  .chartsrc { margin: -14px 0 14px; max-width: none; }
   td.num .small { font-weight: 400; white-space: normal; display: inline-block; line-height: 1.2; margin-top: 2px; font-size: .72rem; white-space: nowrap; }
   .flash { animation: flash 1.4s ease-out; border-radius: 8px; }
   @keyframes flash { from { background: color-mix(in srgb, var(--accent) 22%, transparent); } to { background: transparent; } }
@@ -145,7 +146,7 @@ const I18N = {
     mapBtn: "🗺 Map", mapTitle: "Pick a place on the map",
     mapHint: "Tap anywhere to see air quality there, or tap a station dot. Dots are coloured by the station's latest rating.",
     latestH: "Latest measurements", thPollutant: "Pollutant", thLastHour: "Last hour", th24: "24 h avg", thRating: "Rating",
-    thTrend: "24 h", otherNote: " Pollutants this station doesn't measure come from the nearest station that does (named in blue under the pollutant).", historyH: "History", r1y: "1 y", rAll: "All",
+    thTrend: "24 h", otherNote: " Pollutants this station doesn't measure come from the nearest station that does, if close enough (named in blue, also under its chart).", historyH: "History", r1y: "1 y", rAll: "All",
     communityH: "Community sensors nearby", communitySub: "· live, approximate", thSensor: "Sensor", thPmNow: "PM2.5 now", th1h: "1 h avg",
     footer: 'Hourly averages measured by ČHMÚ stations, unverified operational data. Source: <a href="https://opendata.chmi.cz/air_quality/">ČHMÚ open data</a> (CC BY 4.0). ' +
       'Times are local. Values in µg/m³. Community sensors: <a href="https://sensor.community">sensor.community</a> (ODbL), low-cost devices, useful for spotting changes rather than exact values. ' +
@@ -185,7 +186,7 @@ const I18N = {
     mapBtn: "🗺 Mapa", mapTitle: "Vybrat místo na mapě",
     mapHint: "Klepněte kamkoli na mapu a uvidíte kvalitu ovzduší v tom místě, nebo klepněte na tečku stanice. Barva tečky odpovídá aktuálnímu hodnocení stanice.",
     latestH: "Aktuální měření", thPollutant: "Látka", thLastHour: "Poslední hodina", th24: "Průměr 24 h", thRating: "Hodnocení",
-    thTrend: "24 h", otherNote: " Látky, které tato stanice neměří, jsou z nejbližší stanice, která je měří (modře pod názvem látky).", historyH: "Historie", r1y: "1 r", rAll: "Vše",
+    thTrend: "24 h", otherNote: " Látky, které tato stanice neměří, jsou z nejbližší stanice, která je měří, pokud je dost blízko (modře, i pod grafem).", historyH: "Historie", r1y: "1 r", rAll: "Vše",
     communityH: "Komunitní senzory poblíž", communitySub: "· živě, orientačně", thSensor: "Senzor", thPmNow: "PM2.5 teď", th1h: "Průměr 1 h",
     footer: 'Hodinové průměry naměřené stanicemi ČHMÚ, neověřená operativní data. Zdroj: <a href="https://opendata.chmi.cz/air_quality/">otevřená data ČHMÚ</a> (CC BY 4.0). ' +
       'Časy jsou místní. Hodnoty v µg/m³. Komunitní senzory: <a href="https://sensor.community">sensor.community</a> (ODbL), levná čidla, vhodná spíš pro zachycení změn než přesných hodnot. ' +
@@ -299,6 +300,25 @@ let here = null;            // {lat, lon}
 let current = null;         // selected station code
 let range = Number(localStorage.getItem("range") || 72);
 const histCache = {};
+let sources = [];           // [{c, st, d}] which station each pollutant row (and chart) comes from
+// fetch data/<kind>/<code>.json once; hourly histories get the newest live hour appended
+async function load(kind, code) {
+  const cache = { history: histCache, daily: dailyCache, longterm: longCache }[kind];
+  if (!cache[code]) {
+    const d = await getJSON("data/" + kind + "/" + code + ".json");
+    if (kind === "history") extendHistory(code, d);
+    cache[code] = d;
+  }
+  return cache[code];
+}
+// load for every row's station; a failed file just leaves that row/chart empty
+async function loadAll(kind) {
+  const codes = [...new Set(sources.map(x => x.st.code))];
+  await Promise.all(codes.map(code => load(kind, code).catch(() => null)));
+  const cache = { history: histCache, daily: dailyCache, longterm: longCache }[kind];
+  return (code) => cache[code];
+}
+const srcNote = (x) => x.d != null ? '<div class="small src chartsrc">' + esc(x.st.name) + " · " + fmtKm(x.d) + " km</div>" : "";
 
 function km(a, b) {
   const R = 6371, r = Math.PI / 180;
@@ -428,17 +448,14 @@ async function select(code) {
   renderCommunity(here || st);
   if (map && !$("mapBox").hidden) drawStations();
   $("latestBody").innerHTML = '<tr><td colspan="3" class="muted">' + t("loading") + "</td></tr>";
-  let h;
-  try {
-    h = histCache[current] || (histCache[current] = await getJSON("data/history/" + current + ".json"));
-  } catch (e) {
-    $("latestBody").innerHTML = '<tr><td colspan="3" class="err">' + e.message + "</td></tr>";
-    return;
+  sources = rowSources(st);
+  try { await load("history", st.code); } catch (e) {
+    $("latestBody").innerHTML = '<tr><td colspan="3" class="err">' + esc(e.message) + "</td></tr>";
   }
+  await loadAll("history");
   if (current !== st.code) return;
-  extendHistory(st.code, h);
-  renderLatest(st, h);
-  renderCharts(st, h);
+  renderLatest(st);
+  renderCharts(st);
 }
 
 // Noisy hourly PM series (flagged by the build) are shown as a trailing 3-hour average.
@@ -454,8 +471,10 @@ function avg(arr) { const v = arr.filter(x => x != null); return v.length >= arr
 
 // One row per pollutant: the selected station's value, or (if it doesn't measure it / has no recent value)
 // the nearest station that does, named under the pollutant. Each row has a 24 h sparkline.
+// How far another station may be to stand in for the selected one: regional pollutants travel, local ones don't.
+const CAP_KM = { PM2_5: 40, O3: 40, PM10: 25, NO2: 10, NOx: 10, CO: 10, SO2: 10 };
 function rowSources(st) {
-  const ref = here || st, out = [];
+  const out = [];
   for (const c of Object.keys(NAMES)) {
     const own = latest[st.code]?.[c];
     if (own && isFresh(own.t)) { out.push({ c, st }); continue; }
@@ -463,8 +482,8 @@ function rowSources(st) {
     for (const o of stations) {
       const l = latest[o.code]?.[c];
       if (o === st || !l || !isFresh(l.t) || isNoisy(o, c)) continue;   // prefer reliable hourly values
-      const d = km(ref, o);
-      if (!best || d < best.d) best = { c, st: o, d };
+      const d = km(st, o);
+      if (d <= CAP_KM[c] && (!best || d < best.d)) best = { c, st: o, d };
     }
     if (best) out.push(best);
     else if (st.comps.includes(c)) out.push({ c, st });   // only an old value: show it with its time
@@ -506,13 +525,13 @@ function sparkSVG(c, vals, W) {
     `<circle cx="${x(lastI).toFixed(1)}" cy="${y(vals[lastI]).toFixed(1)}" r="3.2" fill="${lv != null ? LEVELS[lv].bg : "var(--accent)"}" stroke="var(--text)" stroke-width="0.8"/></svg>`;
 }
 
-function renderLatest(st, h) {
-  const rows = [], later = [];
+function renderLatest(st) {
+  const rows = [];
   const sparks = [];
   let oldest = null, worst = null, other = false, noisyShown = false;
-  for (const { c, st: src, d } of rowSources(st)) {
+  for (const { c, st: src, d } of sources) {
     const own = src === st;
-    const sh = own ? h : histCache[src.code];
+    const sh = histCache[src.code];
     const l = rowValue(src, c, sh);
     const noisy = isNoisy(src, c);
     noisyShown ||= noisy;
@@ -520,7 +539,7 @@ function renderLatest(st, h) {
     if (l && !stale && (!oldest || l.t < oldest)) oldest = l.t;
     const lv = l && !stale ? level(c, l.v) : null;
     if (lv != null && (!worst || lv > worst.lv)) worst = { lv, c, v: l.v };
-    if (!own) { other = true; if (!sh) later.push(src); }
+    if (!own) other = true;
     const vals = sh ? last24(src, c, sh) : null;
     rows.push('<tr data-comp="' + c + '" data-code="' + esc(src.code) + '"><td class="nm"><b>' + NAMES[c] + "</b>" +
       (own ? "" : '<div class="small src">' + esc(src.name) + "</div>" + '<div class="small src">' + fmtKm(d) + " km</div>") + "</td>" +
@@ -545,11 +564,6 @@ function renderLatest(st, h) {
     $("summary").innerHTML = `<div class="summary" style="background:${L.bg};color:${L.fg}"><b>${L.name}</b> · ${t("worstIs")} ${NAMES[worst.c]}<br>${L.advice}</div>`;
   } else $("summary").innerHTML = "";
   $("legend").innerHTML = LEVELS.map(L => `<span style="background:${L.bg};color:${L.fg}">${L.name}</span>`).join("");
-  // other stations' histories arrive later; redraw once they are in
-  if (later.length) Promise.allSettled([...new Set(later)].map(async (o) => {
-    const oh = histCache[o.code] || (histCache[o.code] = await getJSON("data/history/" + o.code + ".json"));
-    extendHistory(o.code, oh);
-  })).then(() => { if (current === st.code) renderLatest(st, h); });
 }
 
 // ---- sensor.community: live 5-min values fetched directly, 1 h / 24 h averages from our build ----
@@ -618,74 +632,54 @@ function niceMax(v) {
   return 10 * p;
 }
 
-async function renderCharts(st, h) {
+// Each pollutant's chart comes from the same station as its row in the Now table.
+let chartReq = 0;
+async function renderCharts(st) {
   document.querySelectorAll("#ranges button").forEach(b => b.classList.toggle("on", Number(b.dataset.h) === range));
-  if (range >= ALL) return renderLongterm(st);
-  if (range > DAILY_FROM) return renderDaily(st);
-  const start = Date.parse(h.start);
+  const req = ++chartReq;
+  const kind = range >= ALL ? "longterm" : range > DAILY_FROM ? "daily" : "history";
+  const get = await loadAll(kind);
+  if (req !== chartReq) return;   // the station or range changed meanwhile
   const out = [];
-  for (const c of st.comps) {
-    const all = h.series[c] || [];
-    const n = all.length;
-    const from = Math.max(0, n - range);
-    const vals = all.slice(from);
-    const t0 = start + from * HOUR;
-    if (isNoisy(st, c)) {
-      const sm = smooth3(all.slice(Math.max(0, from - 2))).slice(from - Math.max(0, from - 2));
-      out.push(chartSVG(c, sm, t0, { raw: vals }));
-    } else out.push(chartSVG(c, vals, t0));
+  for (const x of sources) {
+    const c = x.c, d = get(x.st.code);
+    let html = "";
+    if (kind === "history" && d) html = hourlyChart(x.st, c, d);
+    else if (kind === "daily" && d) html = dailyChart(c, d);
+    else if (kind === "longterm" && d?.[c] && Object.keys(d[c].m).length) html = monthlySVG(c, d[c].m) + yearlySVG(c, d[c].y);
+    if (html) out.push(html + srcNote(x));
   }
-  $("charts").innerHTML = out.join("") || '<p class="muted">' + t("noHistory") + "</p>";
+  // long-term: also pollutants the selected station measured in the past but not any more
+  if (kind === "longterm") for (const c of Object.keys(NAMES)) {
+    const d = get(st.code)?.[c];
+    if (!sources.some(x => x.c === c) && d && Object.keys(d.m).length) out.push(monthlySVG(c, d.m) + yearlySVG(c, d.y));
+  }
+  const empty = t({ history: "noHistory", daily: "noDaily", longterm: "noLong" }[kind]);
+  const note = { history: "", daily: t("dailyNote"), longterm: t("longNote") }[kind];
+  $("charts").innerHTML = (out.join("") || '<p class="muted">' + empty + "</p>") + (note ? '<p class="muted small">' + note + "</p>" : "");
   $("charts").querySelectorAll("svg").forEach(attachHover);
 }
 
-async function renderDaily(st) {
-  const code = st.code;
-  let d;
-  try {
-    d = dailyCache[code] || (dailyCache[code] = await getJSON("data/daily/" + code + ".json"));
-  } catch (e) {
-    $("charts").innerHTML = '<p class="muted">' + t("noDaily") + "</p>";
-    return;
-  }
-  if (current !== code || range <= DAILY_FROM || range >= ALL) return;
+function hourlyChart(st, c, h) {
+  const all = h.series[c];
+  if (!all) return "";
+  const n = all.length, from = Math.max(0, n - range);
+  const vals = all.slice(from), t0 = Date.parse(h.start) + from * HOUR;
+  if (!isNoisy(st, c)) return chartSVG(c, vals, t0);
+  const sm = smooth3(all.slice(Math.max(0, from - 2))).slice(from - Math.max(0, from - 2));
+  return chartSVG(c, sm, t0, { raw: vals });
+}
+
+function dailyChart(c, d) {
+  const all = d.series[c];
+  if (!all) return "";
   const days = Math.round(range / 24);
-  const start = Date.parse(d.start + "T00:00:00Z");
-  const out = [];
-  for (const c of st.comps) {
-    const all = d.series[c];
-    if (!all) continue;
-    let from = Math.max(0, all.length - days);
-    while (from < all.length && all[from] == null) from++;   // skip days before data begins
-    const rows = all.slice(from);
-    if (!rows.some(Boolean)) continue;
-    out.push(chartSVG(c, rows.map(r => r && r[0]), start + from * DAY, {
-      step: DAY, lo: rows.map(r => r && r[1]), hi: rows.map(r => r && r[2]) }));
-  }
-  $("charts").innerHTML = (out.join("") || '<p class="muted">' + t("noDaily") + "</p>") +
-    '<p class="muted small">' + t("dailyNote") + "</p>";
-  $("charts").querySelectorAll("svg").forEach(attachHover);
-}
-
-async function renderLongterm(st) {
-  const code = st.code;
-  let d;
-  try {
-    d = longCache[code] || (longCache[code] = await getJSON("data/longterm/" + code + ".json"));
-  } catch (e) {
-    $("charts").innerHTML = '<p class="muted">' + t("noLong") + "</p>";
-    return;
-  }
-  if (current !== code || range < ALL) return;
-  const out = [];
-  for (const c of Object.keys(NAMES)) {
-    const s = d[c];
-    if (!s || !Object.keys(s.m).length) continue;
-    out.push(monthlySVG(c, s.m) + yearlySVG(c, s.y));
-  }
-  $("charts").innerHTML = (out.join("") || '<p class="muted">' + t("noLong") + "</p>") +
-    '<p class="muted small">' + t("longNote") + "</p>";
-  $("charts").querySelectorAll("svg").forEach(attachHover);
+  let from = Math.max(0, all.length - days);
+  while (from < all.length && all[from] == null) from++;   // skip days before data begins
+  const rows = all.slice(from);
+  if (!rows.some(Boolean)) return "";
+  return chartSVG(c, rows.map(r => r && r[0]), Date.parse(d.start + "T00:00:00Z") + from * DAY, {
+    step: DAY, lo: rows.map(r => r && r[1]), hi: rows.map(r => r && r[2]) });
 }
 
 function monthlySVG(c, m) {
@@ -960,18 +954,15 @@ function pickPlace(lat, lon) {
 async function showChart(comp) {
   if (range > 168) { range = 24; localStorage.setItem("range", range); }
   const st = stations.find(s => s.code === current);
-  if (st && histCache[current]) await renderCharts(st, histCache[current]);
+  if (st) await renderCharts(st);
   const el = $("chart-" + comp);
   if (!el) return;
   el.scrollIntoView({ behavior: "smooth", block: "center" });
   el.classList.remove("flash"); void el.offsetWidth; el.classList.add("flash");
 }
-// (a row from another station switches to that station first)
-$("latestBody").addEventListener("click", async (e) => {
+$("latestBody").addEventListener("click", (e) => {
   const tr = e.target.closest("tr[data-comp]");
-  if (!tr) return;
-  if (tr.dataset.code !== current) await select(tr.dataset.code);
-  showChart(tr.dataset.comp);
+  if (tr) showChart(tr.dataset.comp);
 });
 $("ranges").addEventListener("click", (e) => {
   const b = e.target.closest("button[data-h]");
@@ -982,7 +973,7 @@ $("ranges").addEventListener("click", (e) => {
 });
 function rerenderCharts() {
   const st = stations.find(s => s.code === current);
-  if (st && histCache[current]) { renderLatest(st, histCache[current]); renderCharts(st, histCache[current]); }
+  if (st && histCache[current]) { renderLatest(st); renderCharts(st); }
 }
 let resizeTimer;
 window.addEventListener("resize", () => { clearTimeout(resizeTimer); resizeTimer = setTimeout(rerenderCharts, 200); });
