@@ -12,6 +12,7 @@ on:
 
 permissions:
   contents: write  # to commit the daily archive
+  actions: write   # to keep the monthly archive workflow enabled
   pages: write
   id-token: write
 
@@ -48,6 +49,16 @@ jobs:
             git pull --rebase origin main
             git push origin HEAD:main
           fi
+
+      # GitHub disables scheduled workflows in public repos after 60 days without activity;
+      # the two workflows keep each other enabled (this one once a day).
+      - name: Keep the monthly archive workflow enabled
+        if: github.event_name == 'schedule'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          [ "$(date -u +%H)" = "03" ] || exit 0
+          gh api -X PUT "repos/${{ github.repository }}/actions/workflows/verified.yml/enable"
 
       - name: Save raw data cache
         uses: actions/cache/save@v4
