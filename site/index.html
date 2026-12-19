@@ -62,27 +62,32 @@
 </head>
 <body>
 <main>
-  <h1>Air quality near me</h1>
-  <div class="muted" id="status">Loading…</div>
+  <div class="row" style="justify-content:space-between;flex-wrap:nowrap">
+    <h1 data-i18n="title">Air quality near me</h1>
+    <select id="lang" aria-label="Language" style="flex:0 0 auto">
+      <option value="auto">Auto</option><option value="cs">Čeština</option><option value="en">English</option>
+    </select>
+  </div>
+  <div class="muted" id="status" data-i18n="loading">Loading…</div>
 
   <section class="card">
     <div class="row">
       <select id="station" aria-label="Station"></select>
-      <button id="locate" type="button" title="Use my location">📍 Me</button>
-      <button id="mapBtn" type="button" title="Pick a place on the map">🗺 Map</button>
+      <button id="locate" type="button" data-i18n="me" data-i18n-title="meTitle">📍 Me</button>
+      <button id="mapBtn" type="button" data-i18n="mapBtn" data-i18n-title="mapTitle">🗺 Map</button>
     </div>
     <div id="mapBox" hidden>
       <div id="map" style="height:60vh;margin-top:10px;border-radius:8px"></div>
-      <div class="muted small" style="margin-top:4px">Tap anywhere to see air quality there, or tap a station dot. Dots are coloured by the station's latest rating.</div>
+      <div class="muted small" style="margin-top:4px" data-i18n="mapHint"></div>
     </div>
     <div class="muted" id="stationInfo" style="margin-top:8px"></div>
   </section>
 
   <section class="card">
-    <h2>Latest measurements</h2>
+    <h2 data-i18n="latestH"></h2>
     <div id="summary"></div>
     <table>
-      <thead><tr><th>Pollutant</th><th class="num">Last hour</th><th class="num">24 h avg</th><th>Rating</th></tr></thead>
+      <thead><tr><th data-i18n="thPollutant"></th><th class="num" data-i18n="thLastHour"></th><th class="num" data-i18n="th24"></th><th data-i18n="thRating"></th></tr></thead>
       <tbody id="latestBody"></tbody>
     </table>
     <div class="muted" id="latestNote" style="margin-top:6px"></div>
@@ -90,56 +95,146 @@
   </section>
 
   <section class="card" id="nearestCard" hidden>
-    <h2>Nearest station for each pollutant</h2>
+    <h2 data-i18n="nearestH"></h2>
     <table>
-      <thead><tr><th>Pollutant</th><th class="num">Last hour</th><th>Station</th></tr></thead>
+      <thead><tr><th data-i18n="thPollutant"></th><th class="num" data-i18n="thLastHour"></th><th data-i18n="thStation"></th></tr></thead>
       <tbody id="nearestBody"></tbody>
     </table>
   </section>
 
   <section class="card">
     <div class="row" style="justify-content:space-between">
-      <h2 style="margin:0">History</h2>
+      <h2 style="margin:0" data-i18n="historyH"></h2>
       <div class="row" id="ranges">
         <button type="button" data-h="24">24 h</button>
         <button type="button" data-h="72">3 d</button>
         <button type="button" data-h="168">7 d</button>
         <button type="button" data-h="744">31 d</button>
         <button type="button" data-h="2208">3 m</button>
-        <button type="button" data-h="8784">1 y</button>
-        <button type="button" data-h="999999">All</button>
+        <button type="button" data-h="8784" data-i18n="r1y">1 y</button>
+        <button type="button" data-h="999999" data-i18n="rAll">All</button>
       </div>
     </div>
     <div id="charts"></div>
   </section>
 
   <section class="card" id="communityCard" hidden>
-    <h2>Community sensors nearby <span class="muted" style="font-weight:400">· live, approximate</span></h2>
+    <h2><span data-i18n="communityH"></span> <span class="muted" style="font-weight:400" data-i18n="communitySub"></span></h2>
     <table>
-      <thead><tr><th>Sensor</th><th class="num">PM2.5 now</th><th class="num">1 h avg</th><th class="num">24 h avg</th></tr></thead>
+      <thead><tr><th data-i18n="thSensor"></th><th class="num" data-i18n="thPmNow"></th><th class="num" data-i18n="th1h"></th><th class="num" data-i18n="th24"></th></tr></thead>
       <tbody id="communityBody"></tbody>
     </table>
     <div class="muted" id="communityNote" style="margin-top:6px"></div>
   </section>
 
-  <footer class="muted">
-    Hourly averages measured by ČHMÚ stations, unverified operational data.
-    Source: <a href="https://opendata.chmi.cz/air_quality/">ČHMÚ open data</a> (CC BY 4.0).
-    Times are local. Values in µg/m³.
-    Community sensors: <a href="https://sensor.community">sensor.community</a> (ODbL), low-cost devices,
-    useful for spotting changes rather than exact values.
-    <a href="https://github.com/MatejNikl/air-quality">Source code</a>.
+  <footer class="muted" data-i18n-html="footer">
   </footer>
 </main>
 
 <script>
 "use strict";
-const NAMES = { PM10: "PM10", PM2_5: "PM2.5", NO2: "NO₂", NOx: "NOₓ", O3: "O₃", SO2: "SO₂", CO: "CO" };
-// Czech/EU legal limits (Act 201/2012 Coll., Annex 1), shown for context under each pollutant.
-const LIMITS = {
-  PM10: "50 (24 h avg)", PM2_5: "20 (annual avg)", NO2: "200 (1 h)",
-  SO2: "350 (1 h)", O3: "180 (1 h info threshold)", CO: "10 000 (8 h avg)",
+// ---- translations (English / Czech); language is auto-detected and can be overridden (saved) ----
+const I18N = {
+  en: {
+    title: "Air quality near me", loading: "Loading…", me: "📍 Me", meTitle: "Use my location",
+    mapBtn: "🗺 Map", mapTitle: "Pick a place on the map",
+    mapHint: "Tap anywhere to see air quality there, or tap a station dot. Dots are coloured by the station's latest rating.",
+    latestH: "Latest measurements", thPollutant: "Pollutant", thLastHour: "Last hour", th24: "24 h avg", thRating: "Rating",
+    nearestH: "Nearest station for each pollutant", thStation: "Station", historyH: "History", r1y: "1 y", rAll: "All",
+    communityH: "Community sensors nearby", communitySub: "· live, approximate", thSensor: "Sensor", thPmNow: "PM2.5 now", th1h: "1 h avg",
+    footer: 'Hourly averages measured by ČHMÚ stations, unverified operational data. Source: <a href="https://opendata.chmi.cz/air_quality/">ČHMÚ open data</a> (CC BY 4.0). ' +
+      'Times are local. Values in µg/m³. Community sensors: <a href="https://sensor.community">sensor.community</a> (ODbL), low-cost devices, useful for spotting changes rather than exact values. ' +
+      '<a href="https://github.com/MatejNikl/air-quality">Source code</a>.',
+    lv0: "Good", lv1: "Fair", lv2: "Moderate", lv3: "Poor", lv4: "Very poor", lv5: "Extremely poor",
+    adv0: "Air is clean. Good time to air out the flat.", adv1: "Air is fine. OK to open the windows.",
+    adv2: "Slightly polluted. A short airing is fine; sensitive people may notice.", adv3: "Polluted. Better keep windows closed and air out later.",
+    adv4: "Heavily polluted. Keep windows closed, limit time outdoors.", adv5: "Extremely polluted. Keep windows closed, avoid exertion outdoors.",
+    lim_PM10: "50 (24 h avg)", lim_PM2_5: "20 (annual avg)", lim_NO2: "200 (1 h)", lim_SO2: "350 (1 h)", lim_O3: "180 (1 h info threshold)", lim_CO: "10 000 (8 h avg)",
+    exc_PM10: "days >50", exc_NO2: "h >200", exc_SO2: "days >125", exc_O3: "days >120",
+    loadErr: (m) => "Could not load data: " + m,
+    newest: (d) => "Newest data: " + d + ".",
+    picked: (p) => " Showing a place picked on the map (" + p + "). Tap 📍 Me to go back to your location.",
+    yourLoc: (p, saved) => " Your location: " + p + (saved ? " (last known)" : "") + ".",
+    noLoc: (m) => " Location unavailable (" + m + "), pick a station from the list.",
+    noRecent: " (no recent data)", fromYou: (d) => d + " km from you",
+    limit: "limit", avg3: "3 h avg*", notRated: "not rated", noData: "No data",
+    lastHourNote: (h) => "Last hour = average over " + h + ". Values in µg/m³. Colours: European Air Quality Index (EEA).",
+    noRecentStation: "No recent data from this station.",
+    noisyNote: " * This station's hourly PM readings are very noisy, so a 3-hour average is shown instead.",
+    worstIs: "worst is",
+    communityErr: "Could not load community sensors.", noSensors: (k) => "No outdoor sensors reporting within " + k + " km.",
+    communityNote: (k, where, time) => `Within ${k} km of ${where}. "Now" = 5-minute reading, last at ${time}. ` +
+      "Cheap sensors can be off by 2–3× and read high in fog; compare each with its own averages. ↑ = clearly above its 24 h average. Colours as above (PM2.5).",
+    wherePicked: "the picked place", whereYou: "you", whereStation: "the station",
+    noHistory: "No history.", noDaily: "No daily history for this station yet.", noLong: "No long-term history for this station.",
+    dailyNote: "Daily averages; the shaded area spans each day's lowest to highest hour. Colour bands are for hourly values, so treat them as a rough guide here.",
+    longNote: "Line: monthly averages (verified ČHMÚ data up to last year, then this station's live data); the shaded area spans the lowest to highest daily average of each month; " +
+      "colour bands are the hourly index levels, so a monthly average sits lower than the hours behind it. " +
+      "Bars: yearly averages; red = above the legal annual limit (red dashed line), yellow = above the WHO guideline (yellow dashed line), green = below both. " +
+      "Tapping a bar also shows how often the short-term limit was exceeded that year (PM10: 35 days a year allowed). The current year is still in progress.",
+    days: "days", since: "since", soFar: " (so far)", yearlyAvg: "Yearly avg", tapBar: "tap a bar", who: "WHO",
+    raw: "raw", smoothed: "3 h avg, raw in grey", last: "last", noDataShort: "no data", mapErr: "Could not load the map.",
+  },
+  cs: {
+    title: "Kvalita ovzduší u mě", loading: "Načítám…", me: "📍 Já", meTitle: "Použít mou polohu",
+    mapBtn: "🗺 Mapa", mapTitle: "Vybrat místo na mapě",
+    mapHint: "Klepněte kamkoli na mapu a uvidíte kvalitu ovzduší v tom místě, nebo klepněte na tečku stanice. Barva tečky odpovídá aktuálnímu hodnocení stanice.",
+    latestH: "Aktuální měření", thPollutant: "Látka", thLastHour: "Poslední hodina", th24: "Průměr 24 h", thRating: "Hodnocení",
+    nearestH: "Nejbližší stanice pro každou látku", thStation: "Stanice", historyH: "Historie", r1y: "1 r", rAll: "Vše",
+    communityH: "Komunitní senzory poblíž", communitySub: "· živě, orientačně", thSensor: "Senzor", thPmNow: "PM2.5 teď", th1h: "Průměr 1 h",
+    footer: 'Hodinové průměry naměřené stanicemi ČHMÚ, neověřená operativní data. Zdroj: <a href="https://opendata.chmi.cz/air_quality/">otevřená data ČHMÚ</a> (CC BY 4.0). ' +
+      'Časy jsou místní. Hodnoty v µg/m³. Komunitní senzory: <a href="https://sensor.community">sensor.community</a> (ODbL), levná čidla, vhodná spíš pro zachycení změn než přesných hodnot. ' +
+      '<a href="https://github.com/MatejNikl/air-quality">Zdrojový kód</a>.',
+    lv0: "Velmi dobrá", lv1: "Dobrá", lv2: "Střední", lv3: "Špatná", lv4: "Velmi špatná", lv5: "Extrémně špatná",
+    adv0: "Vzduch je čistý. Ideální čas vyvětrat.", adv1: "Vzduch je v pořádku. Klidně otevřete okna.",
+    adv2: "Mírně znečištěno. Krátké vyvětrání nevadí, citliví lidé to mohou pocítit.", adv3: "Znečištěno. Raději nechte okna zavřená a vyvětrejte později.",
+    adv4: "Silně znečištěno. Nechte okna zavřená, omezte pobyt venku.", adv5: "Extrémně znečištěno. Nechte okna zavřená, venku se nenamáhejte.",
+    lim_PM10: "50 (průměr 24 h)", lim_PM2_5: "20 (roční průměr)", lim_NO2: "200 (1 h)", lim_SO2: "350 (1 h)", lim_O3: "180 (1 h, informační práh)", lim_CO: "10 000 (průměr 8 h)",
+    exc_PM10: "dní >50", exc_NO2: "h >200", exc_SO2: "dní >125", exc_O3: "dní >120",
+    loadErr: (m) => "Data se nepodařilo načíst: " + m,
+    newest: (d) => "Nejnovější data: " + d + ".",
+    picked: (p) => " Zobrazeno místo vybrané na mapě (" + p + "). Klepnutím na 📍 Já se vrátíte ke své poloze.",
+    yourLoc: (p, saved) => " Vaše poloha: " + p + (saved ? " (naposledy známá)" : "") + ".",
+    noLoc: (m) => " Poloha není dostupná (" + m + "), vyberte stanici ze seznamu.",
+    noRecent: " (žádná čerstvá data)", fromYou: (d) => d + " km od vás",
+    limit: "limit", avg3: "průměr 3 h*", notRated: "bez hodnocení", noData: "Žádná data",
+    lastHourNote: (h) => "Poslední hodina = průměr za " + h + ". Hodnoty v µg/m³. Barvy: Evropský index kvality ovzduší (EEA).",
+    noRecentStation: "Z této stanice nejsou čerstvá data.",
+    noisyNote: " * Hodinové hodnoty prachu z této stanice jsou velmi rozkolísané, proto se zobrazuje tříhodinový průměr.",
+    worstIs: "nejhorší je",
+    communityErr: "Komunitní senzory se nepodařilo načíst.", noSensors: (k) => "Do " + k + " km nehlásí žádný venkovní senzor.",
+    communityNote: (k, where, time) => `Do ${k} km od ${where}. „Teď“ = pětiminutové měření, poslední v ${time}. ` +
+      "Levná čidla se mohou plést 2–3× a v mlze ukazují víc; porovnávejte každé s jeho vlastními průměry. ↑ = výrazně nad jeho 24h průměrem. Barvy jako výše (PM2.5).",
+    wherePicked: "vybraného místa", whereYou: "vás", whereStation: "stanice",
+    noHistory: "Žádná historie.", noDaily: "Pro tuto stanici zatím nejsou denní data.", noLong: "Pro tuto stanici není dlouhodobá historie.",
+    dailyNote: "Denní průměry; stínovaná oblast ukazuje rozpětí od nejnižší po nejvyšší hodinu dne. Barevná pásma platí pro hodinové hodnoty, tady berte jako orientační.",
+    longNote: "Čára: měsíční průměry (ověřená data ČHMÚ do loňského roku, letos živá data stanice); stínovaná oblast ukazuje rozpětí od nejnižšího po nejvyšší denní průměr v měsíci; " +
+      "barevná pásma jsou hodinové úrovně indexu, takže měsíční průměr leží níž než hodiny, ze kterých vznikl. " +
+      "Sloupce: roční průměry; červená = nad zákonným ročním limitem (červená čárkovaná čára), žlutá = nad doporučením WHO (žlutá čárkovaná čára), zelená = pod oběma. " +
+      "Klepnutím na sloupec uvidíte i počet překročení krátkodobého limitu v daném roce (PM10: povoleno 35 dní ročně). Letošní rok ještě neskončil.",
+    days: "dny", since: "od", soFar: " (zatím)", yearlyAvg: "Roční průměr", tapBar: "klepněte na sloupec", who: "WHO",
+    raw: "surová", smoothed: "průměr 3 h, surová data šedě", last: "poslední", noDataShort: "žádná data", mapErr: "Mapu se nepodařilo načíst.",
+  },
 };
+const langPref = () => localStorage.getItem("lang") || "auto";
+const detectLang = () => ((navigator.languages || [navigator.language]).some(l => /^(cs|sk)\b/i.test(l)) ? "cs" : "en");
+let LANG = langPref() === "auto" ? detectLang() : langPref();
+function t(key, ...args) {
+  const v = I18N[LANG][key] ?? I18N.en[key];
+  return typeof v === "function" ? v(...args) : v;
+}
+function applyStatic() {
+  document.documentElement.lang = LANG;
+  document.title = t("title");
+  document.querySelectorAll("[data-i18n]").forEach(el => { el.textContent = t(el.dataset.i18n); });
+  document.querySelectorAll("[data-i18n-title]").forEach(el => { el.title = t(el.dataset.i18nTitle); });
+  document.querySelectorAll("[data-i18n-html]").forEach(el => { el.innerHTML = t(el.dataset.i18nHtml); });
+  $("lang").value = langPref();
+  $("lang").options[0].textContent = "Auto (" + (detectLang() === "cs" ? "Čeština" : "English") + ")";
+}
+const NAMES = { PM10: "PM10", PM2_5: "PM2.5", NO2: "NO₂", NOx: "NOₓ", O3: "O₃", SO2: "SO₂", CO: "CO" };
+// Czech/EU legal limits (Act 201/2012 Coll., Annex 1), shown for context under each pollutant (texts in I18N, lim_*).
+const LIMITS = { PM10: 1, PM2_5: 1, NO2: 1, SO2: 1, O3: 1, CO: 1 };
 // European Air Quality Index (EEA, bands revised 2024 after WHO 2021 guidelines), applied to hourly values.
 // Upper bounds of Good, Fair, Moderate, Poor, Very poor; above the last one = Extremely poor.
 // https://airindex.eea.europa.eu/AQI
@@ -151,13 +246,13 @@ const BANDS = {
   SO2:   [20, 40, 125, 190, 275],
 };
 const LEVELS = [
-  { name: "Good",           bg: "#50f0e6", fg: "#0f172a", advice: "Air is clean. Good time to air out the flat." },
-  { name: "Fair",           bg: "#50ccaa", fg: "#0f172a", advice: "Air is fine. OK to open the windows." },
-  { name: "Moderate",       bg: "#f0e641", fg: "#0f172a", advice: "Slightly polluted. A short airing is fine; sensitive people may notice." },
-  { name: "Poor",           bg: "#ff5050", fg: "#ffffff", advice: "Polluted. Better keep windows closed and air out later." },
-  { name: "Very poor",      bg: "#960032", fg: "#ffffff", advice: "Heavily polluted. Keep windows closed, limit time outdoors." },
-  { name: "Extremely poor", bg: "#7d2181", fg: "#ffffff", advice: "Extremely polluted. Keep windows closed, avoid exertion outdoors." },
+  { bg: "#50f0e6", fg: "#0f172a" }, { bg: "#50ccaa", fg: "#0f172a" }, { bg: "#f0e641", fg: "#0f172a" },
+  { bg: "#ff5050", fg: "#ffffff" }, { bg: "#960032", fg: "#ffffff" }, { bg: "#7d2181", fg: "#ffffff" },
 ];
+// level names and advice come from the current language
+LEVELS.forEach((L, i) => Object.defineProperties(L, {
+  name: { get: () => t("lv" + i) }, advice: { get: () => t("adv" + i) },
+}));
 function level(c, v) {
   const b = BANDS[c];
   if (!b || v == null) return null;
@@ -183,11 +278,11 @@ const DAILY_FROM = 744;    // ranges longer than this (hours) use daily averages
 const ALL = 999999;         // "All": monthly averages since the station started + yearly bars
 // Annual averages: legal limit (CZ/EU) and WHO 2021 guideline, for the yearly bars.
 const ANNUAL = {
-  PM10:  { limit: 40, who: 15, exc: "days >50" },
+  PM10:  { limit: 40, who: 15, exc: true },
   PM2_5: { limit: 20, who: 5 },
-  NO2:   { limit: 40, who: 10, exc: "h >200" },
-  SO2:   { exc: "days >125" },
-  O3:    { exc: "days >120" },
+  NO2:   { limit: 40, who: 10, exc: true },
+  SO2:   { exc: true },
+  O3:    { exc: true },
 };
 const longCache = {};
 const fmtMonth = new Intl.DateTimeFormat("cs-CZ", { timeZone: "UTC", day: "numeric", month: "numeric" });
@@ -207,7 +302,8 @@ function km(a, b) {
   return 2 * R * Math.asin(Math.sqrt(x));
 }
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (ch) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[ch]);
-const num = (v) => v == null ? "–" : (v >= 100 ? Math.round(v) : v.toFixed(1)).toString().replace(".", ",");
+const num = (v) => v == null ? "–" : (v >= 100 ? String(Math.round(v)) : LANG === "cs" ? v.toFixed(1).replace(".", ",") : v.toFixed(1));
+const fmtKm = (d) => LANG === "cs" ? d.toFixed(1).replace(".", ",") : d.toFixed(1);
 // startTime marks the beginning of the averaged hour; show the hour it covers.
 const hourLabel = (t) => { const s = new Date(t); return fmtTime.format(s) + "–" + fmtTime.format(new Date(+s + HOUR)); };
 const isFresh = (t) => Date.now() - (Date.parse(t) + HOUR) < (STALE_HOURS + 1) * HOUR;
@@ -219,12 +315,13 @@ async function getJSON(url) {
 }
 
 async function init() {
+  applyStatic();
   try {
     const [s, l] = await Promise.all([getJSON("data/stations.json"), getJSON("data/latest.json")]);
     stations = s.stations; latest = l.latest;
     await mergeLive(s.series || {});
   } catch (e) {
-    $("status").innerHTML = '<span class="err">Could not load data: ' + e.message + "</span>";
+    $("status").innerHTML = '<span class="err">' + esc(t("loadErr", e.message)) + "</span>";
     return;
   }
   const saved = JSON.parse(localStorage.getItem("here") || "null");
@@ -243,12 +340,12 @@ async function mergeLive(series) {
     if (!r.ok) return;
     const text = await r.text();
     for (const line of text.split("\n").slice(1)) {
-      const [reg, t, type, v] = line.split(",").map(x => x && x.trim());
+      const [reg, ts, type, v] = line.split(",").map(x => x && x.trim());
       const ser = series[reg];
       if (!ser || ![8, 9, 10, 11].includes(Number(type))) continue;
       const [code, comp] = ser;
       const cur = latest[code]?.[comp];
-      if (!cur || cur.t < t) (latest[code] ||= {})[comp] = { v: parseFloat(v), t };
+      if (!cur || cur.t < ts) (latest[code] ||= {})[comp] = { v: parseFloat(v), t: ts };
     }
   } catch (e) { /* the hourly build still works without it */ }
 }
@@ -268,9 +365,10 @@ function extendHistory(code, h) {
 
 function updateStatus() {
   const newest = Object.values(latest).flatMap(o => Object.values(o).map(x => x.t)).sort().pop();
-  let s = newest ? "Newest data: " + fmtDay.format(new Date(newest)) + " " + hourLabel(newest) + "." : "";
-  if (here?.picked) s += " Showing a place picked on the map (" + here.lat.toFixed(3) + ", " + here.lon.toFixed(3) + "). Tap 📍 Me to go back to your location.";
-  else if (here) s += " Your location: " + here.lat.toFixed(3) + ", " + here.lon.toFixed(3) + (here.saved ? " (last known)" : "") + ".";
+  let s = newest ? t("newest", fmtDay.format(new Date(newest)) + " " + hourLabel(newest)) : "";
+  const p = here ? here.lat.toFixed(3) + ", " + here.lon.toFixed(3) : "";
+  if (here?.picked) s += t("picked", p);
+  else if (here) s += t("yourLoc", p, here.saved);
   $("status").textContent = s;
 }
 
@@ -290,7 +388,7 @@ function fillSelect() {
   for (const st of list) {
     const o = document.createElement("option");
     o.value = st.code;
-    o.textContent = st.name + (here ? " · " + km(here, st).toFixed(1).replace(".", ",") + " km" : "") + (withData(st) ? "" : " (no recent data)");
+    o.textContent = st.name + (here ? " · " + fmtKm(km(here, st)) + " km" : "") + (withData(st) ? "" : t("noRecent"));
     sel.appendChild(o);
   }
   if (current) sel.value = current;
@@ -311,7 +409,7 @@ function locate() {
     $("locate").disabled = false;
     updateStatus();
     if (here?.picked) return;
-    $("status").textContent += " Location unavailable (" + err.message + "), pick a station from the list.";
+    $("status").textContent += t("noLoc", err.message);
   }, { enableHighAccuracy: false, timeout: 15000, maximumAge: 5 * 60e3 });
 }
 
@@ -320,12 +418,12 @@ async function select(code) {
   current = st.code;
   localStorage.setItem("station", current);
   $("station").value = current;
-  $("stationInfo").textContent = [st.region, st.type, st.alt, here ? km(here, st).toFixed(1).replace(".", ",") + " km from you" : null]
+  $("stationInfo").textContent = [st.region, st.type, st.alt, here ? t("fromYou", fmtKm(km(here, st))) : null]
     .filter(Boolean).join(" · ");
   renderNearest();
   renderCommunity(here || st);
   if (map && !$("mapBox").hidden) drawStations();
-  $("latestBody").innerHTML = '<tr><td colspan="4" class="muted">Loading…</td></tr>';
+  $("latestBody").innerHTML = '<tr><td colspan="4" class="muted">' + t("loading") + "</td></tr>";
   let h;
   try {
     h = histCache[current] || (histCache[current] = await getJSON("data/history/" + current + ".json"));
@@ -368,18 +466,18 @@ function renderLatest(st, h) {
     if (l && !stale && (!oldest || l.t < oldest)) oldest = l.t;
     const lv = l && !stale ? level(c, l.v) : null;
     if (lv != null && (!worst || lv > worst.lv)) worst = { lv, c, v: l.v };
-    rows.push("<tr><td><b>" + NAMES[c] + "</b>" + (lim ? '<br><span class="muted small">limit ' + lim + "</span>" : "") + "</td>" +
-      '<td class="num">' + (l ? pill(c, l.v) : "–") + (noisy ? '<br><span class="muted small">3 h avg*</span>' : "") +
+    rows.push("<tr><td><b>" + NAMES[c] + "</b>" + (lim ? '<br><span class="muted small">' + t("limit") + " " + t("lim_" + c) + "</span>" : "") + "</td>" +
+      '<td class="num">' + (l ? pill(c, l.v) : "–") + (noisy ? '<br><span class="muted small">' + t("avg3") + "</span>" : "") +
       (stale ? '<br><span class="muted small">' + fmtFull.format(new Date(l.t)) + "</span>" : "") + "</td>" +
       '<td class="num">' + num(a24) + "</td>" +
-      "<td>" + (lv != null ? LEVELS[lv].name : '<span class="muted small">' + (BANDS[c] ? "" : "not rated") + "</span>") + "</td></tr>");
+      "<td>" + (lv != null ? LEVELS[lv].name : '<span class="muted small">' + (BANDS[c] ? "" : t("notRated")) + "</span>") + "</td></tr>");
   }
-  $("latestBody").innerHTML = rows.join("") || '<tr><td colspan="4" class="muted">No data</td></tr>';
-  $("latestNote").textContent = (oldest ? "Last hour = average over " + hourLabel(oldest) + ". Values in µg/m³. Colours: European Air Quality Index (EEA)." : "No recent data from this station.") +
-    (st.comps.some(c => isNoisy(st, c)) ? " * This station's hourly PM readings are very noisy, so a 3-hour average is shown instead." : "");
+  $("latestBody").innerHTML = rows.join("") || '<tr><td colspan="4" class="muted">' + t("noData") + '</td></tr>';
+  $("latestNote").textContent = (oldest ? t("lastHourNote", hourLabel(oldest)) : t("noRecentStation")) +
+    (st.comps.some(c => isNoisy(st, c)) ? t("noisyNote") : "");
   if (worst) {
     const L = LEVELS[worst.lv];
-    $("summary").innerHTML = `<div class="summary" style="background:${L.bg};color:${L.fg}"><b>${L.name}</b> · worst is ${NAMES[worst.c]}<br>${L.advice}</div>`;
+    $("summary").innerHTML = `<div class="summary" style="background:${L.bg};color:${L.fg}"><b>${L.name}</b> · ${t("worstIs")} ${NAMES[worst.c]}<br>${L.advice}</div>`;
   } else $("summary").innerHTML = "";
   $("legend").innerHTML = LEVELS.map(L => `<span style="background:${L.bg};color:${L.fg}">${L.name}</span>`).join("");
 }
@@ -398,7 +496,7 @@ function renderNearest() {
     if (!best) continue;
     rows.push("<tr><td><b>" + NAMES[c] + '</b></td><td class="num">' + pill(c, best.l.v) + "</td>" +
       '<td><a href="#" data-code="' + esc(best.st.code) + '">' + esc(best.st.name) + '</a> <span class="muted">' +
-      best.d.toFixed(1).replace(".", ",") + " km</span></td></tr>");
+      fmtKm(best.d) + " km</span></td></tr>");
   }
   $("nearestBody").innerHTML = rows.join("");
   $("nearestCard").hidden = false;
@@ -411,7 +509,7 @@ const COMMUNITY_KM = 3;
 async function renderCommunity(pos) {
   const req = ++communityReq;
   $("communityCard").hidden = false;
-  $("communityBody").innerHTML = '<tr><td colspan="4" class="muted">Loading…</td></tr>';
+  $("communityBody").innerHTML = '<tr><td colspan="4" class="muted">' + t("loading") + "</td></tr>";
   $("communityNote").textContent = "";
   let live;
   try {
@@ -424,7 +522,7 @@ async function renderCommunity(pos) {
     live = l; communityAvg = a;
     if (communityLive.data !== l) communityLive = { key, at: Date.now(), data: l };
   } catch (e) {
-    if (req === communityReq) $("communityBody").innerHTML = '<tr><td colspan="4" class="err">Could not load community sensors.</td></tr>';
+    if (req === communityReq) $("communityBody").innerHTML = '<tr><td colspan="4" class="err">' + t("communityErr") + '</td></tr>';
     return;
   }
   if (req !== communityReq) return;
@@ -443,7 +541,7 @@ async function renderCommunity(pos) {
   const list = Object.values(byId).map(s => ({ ...s, d: km(pos, s), avg: communityAvg.sensors[s.id] || {} }))
     .sort((a, b) => a.d - b.d).slice(0, 6);
   if (!list.length) {
-    $("communityBody").innerHTML = `<tr><td colspan="4" class="muted">No outdoor sensors reporting within ${COMMUNITY_KM} km.</td></tr>`;
+    $("communityBody").innerHTML = `<tr><td colspan="4" class="muted">${t("noSensors", COMMUNITY_KM)}</td></tr>`;
     return;
   }
   $("communityBody").innerHTML = list.map(s => {
@@ -452,15 +550,15 @@ async function renderCommunity(pos) {
     // flag a clear rise against the sensor's own 24 h baseline
     const rising = a24 != null && now >= 10 && now > a24 * 1.5 && now - a24 >= 8;
     const map = `https://maps.sensor.community/#16/${s.lat}/${s.lon}`;
-    return `<tr><td><a href="${map}" target="_blank" rel="noopener">${esc(s.type)} #${esc(s.id)}</a><br><span class="muted small">${s.d.toFixed(1).replace(".", ",")} km</span></td>` +
+    return `<tr><td><a href="${map}" target="_blank" rel="noopener">${esc(s.type)} #${esc(s.id)}</a><br><span class="muted small">${fmtKm(s.d)} km</span></td>` +
       `<td class="num">${broken ? '<span class="val">?</span>' : pill("PM2_5", now, rising ? " up" : "")}${rising ? " ↑" : ""}` +
       (s.now.P1 != null ? `<br><span class="muted small">PM10 ${num(s.now.P1)}</span>` : "") + "</td>" +
       `<td class="num">${a1 == null ? "–" : pill("PM2_5", a1)}</td><td class="num">${a24 == null ? "–" : pill("PM2_5", a24)}</td></tr>`;
   }).join("");
   const newest = list.map(s => s.t).sort().pop();
-  const t = new Date(newest.replace(" ", "T") + "Z");
-  $("communityNote").textContent = `Within ${COMMUNITY_KM} km of ${here?.picked ? "the picked place" : here ? "you" : "the station"}. "Now" = 5-minute reading, last at ${fmtTime.format(t)}. ` +
-    "Cheap sensors can be off by 2–3× and read high in fog; compare each with its own averages. ↑ = clearly above its 24 h average. Colours as above (PM2.5).";
+  const tm = new Date(newest.replace(" ", "T") + "Z");
+  $("communityNote").textContent = t("communityNote", COMMUNITY_KM,
+    t(here?.picked ? "wherePicked" : here ? "whereYou" : "whereStation"), fmtTime.format(tm));
 }
 
 function niceMax(v) {
@@ -487,7 +585,7 @@ async function renderCharts(st, h) {
       out.push(chartSVG(c, sm, t0, { raw: vals }));
     } else out.push(chartSVG(c, vals, t0));
   }
-  $("charts").innerHTML = out.join("") || '<p class="muted">No history.</p>';
+  $("charts").innerHTML = out.join("") || '<p class="muted">' + t("noHistory") + "</p>";
   $("charts").querySelectorAll("svg").forEach(attachHover);
 }
 
@@ -497,7 +595,7 @@ async function renderDaily(st) {
   try {
     d = dailyCache[code] || (dailyCache[code] = await getJSON("data/daily/" + code + ".json"));
   } catch (e) {
-    $("charts").innerHTML = '<p class="muted">No daily history for this station yet.</p>';
+    $("charts").innerHTML = '<p class="muted">' + t("noDaily") + "</p>";
     return;
   }
   if (current !== code || range <= DAILY_FROM || range >= ALL) return;
@@ -514,8 +612,8 @@ async function renderDaily(st) {
     out.push(chartSVG(c, rows.map(r => r && r[0]), start + from * DAY, {
       step: DAY, lo: rows.map(r => r && r[1]), hi: rows.map(r => r && r[2]) }));
   }
-  $("charts").innerHTML = (out.join("") || '<p class="muted">No daily history for this station yet.</p>') +
-    '<p class="muted small">Daily averages; the shaded area spans each day\'s lowest to highest hour. Colour bands are for hourly values, so treat them as a rough guide here.</p>';
+  $("charts").innerHTML = (out.join("") || '<p class="muted">' + t("noDaily") + "</p>") +
+    '<p class="muted small">' + t("dailyNote") + "</p>";
   $("charts").querySelectorAll("svg").forEach(attachHover);
 }
 
@@ -525,7 +623,7 @@ async function renderLongterm(st) {
   try {
     d = longCache[code] || (longCache[code] = await getJSON("data/longterm/" + code + ".json"));
   } catch (e) {
-    $("charts").innerHTML = '<p class="muted">No long-term history for this station.</p>';
+    $("charts").innerHTML = '<p class="muted">' + t("noLong") + "</p>";
     return;
   }
   if (current !== code || range < ALL) return;
@@ -535,12 +633,8 @@ async function renderLongterm(st) {
     if (!s || !Object.keys(s.m).length) continue;
     out.push(monthlySVG(c, s.m) + yearlySVG(c, s.y));
   }
-  $("charts").innerHTML = (out.join("") || '<p class="muted">No long-term history for this station.</p>') +
-    '<p class="muted small">Line: monthly averages (verified ČHMÚ data up to last year, then this station\'s live data); ' +
-    'the shaded area spans the lowest to highest daily average of each month; ' +
-    'colour bands are the hourly index levels, so a monthly average sits lower than the hours behind it. ' +
-    'Bars: yearly averages; red = above the legal annual limit (red dashed line), yellow = above the WHO guideline (yellow dashed line), green = below both. ' +
-    'Tapping a bar also shows how often the short-term limit was exceeded that year (PM10: 35 days a year allowed). The current year is still in progress.</p>';
+  $("charts").innerHTML = (out.join("") || '<p class="muted">' + t("noLong") + "</p>") +
+    '<p class="muted small">' + t("longNote") + "</p>";
   $("charts").querySelectorAll("svg").forEach(attachHover);
 }
 
@@ -571,8 +665,8 @@ function monthlySVG(c, m) {
   let d = "", pen = false;
   vals.forEach((v, i) => { if (v == null) { pen = false; return; } d += (pen ? "L" : "M") + x(i).toFixed(1) + " " + y(v).toFixed(1); pen = true; });
   const tips = labels.map((k, i) => (vals[i] == null ? "" : k.slice(5) + "/" + k.slice(0, 4) + ": " + num(vals[i]) +
-    (lo[i] != null ? " (days " + num(lo[i]) + "–" + num(hi[i]) + ")" : "")));
-  return `<div class="chart"><h3>${NAMES[c]} <span data-readout>since ${labels[0].slice(0, 4)}</span></h3>` +
+    (lo[i] != null ? " (" + t("days") + " " + num(lo[i]) + "–" + num(hi[i]) + ")" : "")));
+  return `<div class="chart"><h3>${NAMES[c]} <span data-readout>${t("since")} ${labels[0].slice(0, 4)}</span></h3>` +
     `<svg data-kind="m" viewBox="0 0 ${W} ${H}" data-n="${n}" data-l="${L}" data-r="${R}" data-w="${W}" data-tips='${esc(JSON.stringify(tips))}'>` +
     g + rangeSVG(lo, hi, x, y) + `<path d="${d}" fill="none" stroke="var(--accent)" stroke-width="1.4" stroke-linejoin="round"/></svg></div>`;
 }
@@ -597,10 +691,10 @@ function yearlySVG(c, yv) {
   });
   if (a.limit) g += `<line x1="${L}" x2="${W - R}" y1="${y(a.limit)}" y2="${y(a.limit)}" stroke="#ff5050" stroke-dasharray="4 3"/>`;
   if (a.who && a.who < max) g += `<line x1="${L}" x2="${W - R}" y1="${y(a.who)}" y2="${y(a.who)}" stroke="#b8a800" stroke-dasharray="2 3"/>`;
-  const tips = years.map((k, i) => k + (yv[k][2] ? " (so far)" : "") + ": " + num(vals[i]) +
-    (yv[k][1] != null && a.exc ? " · " + yv[k][1] + " " + a.exc : ""));
-  const legend = [a.limit ? "limit " + a.limit : "", a.who ? "WHO " + a.who : ""].filter(Boolean).join(" · ");
-  return `<div class="chart" style="margin-top:-8px"><h3><span>Yearly avg</span> <span data-readout>${legend || "tap a bar"}</span></h3>` +
+  const tips = years.map((k, i) => k + (yv[k][2] ? t("soFar") : "") + ": " + num(vals[i]) +
+    (yv[k][1] != null && a.exc ? " · " + yv[k][1] + " " + t("exc_" + c) : ""));
+  const legend = [a.limit ? t("limit") + " " + a.limit : "", a.who ? t("who") + " " + a.who : ""].filter(Boolean).join(" · ");
+  return `<div class="chart" style="margin-top:-8px"><h3><span>${t("yearlyAvg")}</span> <span data-readout>${legend || t("tapBar")}</span></h3>` +
     `<svg data-kind="y" viewBox="0 0 ${W} ${H}" data-n="${n}" data-l="${L}" data-r="${R}" data-w="${W}" data-tips='${esc(JSON.stringify(tips))}'>${g}</svg></div>`;
 }
 
@@ -701,31 +795,31 @@ function chartSVG(c, vals, t0, opt = {}) {
   // day ticks at local midnight (or every 6 h for short ranges)
   const tick = vals.length <= 24 ? 3 : vals.length <= 72 ? 12 : vals.length <= 168 ? 24 : 72;
   for (let i = 0; daily && i < vals.length; i++) {
-    const t = new Date(t0 + i * DAY);
+    const tm = new Date(t0 + i * DAY);
     const monthly = vals.length > 120;
-    if (t.getUTCDate() !== 1 && (monthly || t.getUTCDate() % 7 !== 1 || t.getUTCDate() > 29)) continue;
+    if (tm.getUTCDate() !== 1 && (monthly || tm.getUTCDate() % 7 !== 1 || tm.getUTCDate() > 29)) continue;
     const xx = x(i).toFixed(1);
     g += `<line x1="${xx}" x2="${xx}" y1="${T}" y2="${H - B}" stroke="var(--grid)"/>`;
-    g += `<text x="${xx}" y="${H - 6}" text-anchor="middle">${fmtMonth.format(t)}</text>`;
+    g += `<text x="${xx}" y="${H - 6}" text-anchor="middle">${fmtMonth.format(tm)}</text>`;
   }
   for (let i = 0; !daily && i < vals.length; i++) {
-    const t = new Date(t0 + i * HOUR);
-    const hh = Number(fmtHour.format(t));
+    const tm = new Date(t0 + i * HOUR);
+    const hh = Number(fmtHour.format(tm));
     const dayIdx = Math.floor((t0 + i * HOUR) / (24 * HOUR));
     const isTick = tick < 24 ? hh % tick === 0 : hh === 0 && dayIdx % (tick / 24) === 0;
     if (!isTick) continue;
     const xx = x(i).toFixed(1);
     g += `<line x1="${xx}" x2="${xx}" y1="${T}" y2="${H - B}" stroke="var(--grid)"/>`;
-    g += `<text x="${xx}" y="${H - 6}" text-anchor="middle">${hh === 0 ? fmtDay.format(t) : hh + ":00"}</text>`;
+    g += `<text x="${xx}" y="${H - 6}" text-anchor="middle">${hh === 0 ? fmtDay.format(tm) : hh + ":00"}</text>`;
   }
   g = bandsSVG(c, max, y, L, W, R) + g;
   const last = [...vals].reverse().find(v => v != null);
   const tips = vals.map((v, i) => {
     if (daily) return fmtDate.format(new Date(t0 + i * DAY)) + ": " + num(v) + (opt.lo[i] != null ? " (" + num(opt.lo[i]) + "–" + num(opt.hi[i]) + ")" : "");
-    const t = new Date(t0 + i * HOUR);
-    return fmtDay.format(t) + " " + hourLabel(t) + ": " + num(v) + (opt.raw ? " (raw " + num(opt.raw[i]) + ")" : "");
+    const tm = new Date(t0 + i * HOUR);
+    return fmtDay.format(tm) + " " + hourLabel(tm) + ": " + num(v) + (opt.raw ? " (" + t("raw") + " " + num(opt.raw[i]) + ")" : "");
   });
-  return `<div class="chart"><h3>${NAMES[c]}${opt.raw ? ' <span class="small">3 h avg, raw in grey</span>' : ""} <span data-readout>${last != null ? "last " + num(last) : "no data"}</span></h3>` +
+  return `<div class="chart"><h3>${NAMES[c]}${opt.raw ? ' <span class="small">' + t("smoothed") + "</span>" : ""} <span data-readout>${last != null ? t("last") + " " + num(last) : t("noDataShort")}</span></h3>` +
     `<svg viewBox="0 0 ${W} ${H}" data-n="${vals.length}" data-l="${L}" data-r="${R}" data-w="${W}" data-tips='${esc(JSON.stringify(tips))}'>` +
     g + area + rawPath + `<path d="${d}" fill="none" stroke="var(--accent)" stroke-width="1.6" stroke-linejoin="round"/>` + dots +
     `<line data-cursor x1="0" x2="0" y1="${T}" y2="${H - B}" stroke="var(--muted)" visibility="hidden"/></svg></div>`;
@@ -734,6 +828,15 @@ function chartSVG(c, vals, t0, opt = {}) {
 $("station").addEventListener("change", (e) => select(e.target.value));
 $("locate").addEventListener("click", locate);
 $("mapBtn").addEventListener("click", toggleMap);
+$("lang").addEventListener("change", (e) => {
+  localStorage.setItem("lang", e.target.value);
+  LANG = e.target.value === "auto" ? detectLang() : e.target.value;
+  applyStatic();
+  if (!stations.length) return;
+  updateStatus();
+  fillSelect();
+  select(current);
+});
 
 // ---- map picker (Leaflet + OpenStreetMap, loaded only when first opened) ----
 let map = null, pickMarker = null, stationLayer = null;
@@ -761,7 +864,7 @@ async function toggleMap() {
   box.hidden = !box.hidden;
   $("mapBtn").classList.toggle("on", !box.hidden);
   if (box.hidden) return;
-  try { await loadLeaflet(); } catch (e) { box.innerHTML = '<p class="err">Could not load the map.</p>'; return; }
+  try { await loadLeaflet(); } catch (e) { box.innerHTML = '<p class="err">' + t("mapErr") + "</p>"; return; }
   const center = here || stations.find(s => s.code === current) || { lat: 49.8, lon: 15.5 };
   if (!map) {
     map = L.map("map", { zoomControl: true }).setView([center.lat, center.lon], here ? 11 : 8);
