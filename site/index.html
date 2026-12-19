@@ -40,7 +40,12 @@
   td.num { text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
   .val { font-size: 1.15rem; font-weight: 600; }
   .bad { color: var(--bad); }
-  .up { color: var(--bad); font-weight: 600; }
+  .up { font-weight: 700; }
+  .pill { display: inline-block; min-width: 3.2em; text-align: center; padding: 1px 8px; border-radius: 999px; }
+  .summary { border-radius: 10px; padding: 10px 12px; margin: 0 0 10px; }
+  .summary b { font-size: 1.1rem; }
+  .legend { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 8px; }
+  .legend span { font-size: .72rem; padding: 1px 6px; border-radius: 999px; }
   .small { font-size: .8rem; }
   .chart { margin: 10px 0 18px; }
   .chart h3 { font-size: .9rem; margin: 0 0 2px; display: flex; justify-content: space-between; gap: 8px; }
@@ -67,11 +72,13 @@
 
   <section class="card">
     <h2>Latest measurements</h2>
+    <div id="summary"></div>
     <table>
-      <thead><tr><th>Pollutant</th><th class="num">Last hour</th><th class="num">24 h avg</th><th>Limit</th></tr></thead>
+      <thead><tr><th>Pollutant</th><th class="num">Last hour</th><th class="num">24 h avg</th><th>Rating</th></tr></thead>
       <tbody id="latestBody"></tbody>
     </table>
     <div class="muted" id="latestNote" style="margin-top:6px"></div>
+    <div class="legend" id="legend"></div>
   </section>
 
   <section class="card" id="nearestCard" hidden>
@@ -80,15 +87,6 @@
       <thead><tr><th>Pollutant</th><th class="num">Last hour</th><th>Station</th></tr></thead>
       <tbody id="nearestBody"></tbody>
     </table>
-  </section>
-
-  <section class="card" id="communityCard" hidden>
-    <h2>Community sensors nearby <span class="muted" style="font-weight:400">· live, approximate</span></h2>
-    <table>
-      <thead><tr><th>Sensor</th><th class="num">PM2.5 now</th><th class="num">1 h avg</th><th class="num">24 h avg</th></tr></thead>
-      <tbody id="communityBody"></tbody>
-    </table>
-    <div class="muted" id="communityNote" style="margin-top:6px"></div>
   </section>
 
   <section class="card">
@@ -102,6 +100,15 @@
       </div>
     </div>
     <div id="charts"></div>
+  </section>
+
+  <section class="card" id="communityCard" hidden>
+    <h2>Community sensors nearby <span class="muted" style="font-weight:400">· live, approximate</span></h2>
+    <table>
+      <thead><tr><th>Sensor</th><th class="num">PM2.5 now</th><th class="num">1 h avg</th><th class="num">24 h avg</th></tr></thead>
+      <tbody id="communityBody"></tbody>
+    </table>
+    <div class="muted" id="communityNote" style="margin-top:6px"></div>
   </section>
 
   <footer class="muted">
@@ -127,6 +134,35 @@ const LIMITS = {
   O3:    { v: 180,   kind: "hourly", text: "180 (1 h info threshold)" },
   CO:    { v: 10000, kind: "8h",     text: "10 000 (8 h avg)" },
 };
+// European Air Quality Index (EEA, bands revised 2024 after WHO 2021 guidelines), applied to hourly values.
+// Upper bounds of Good, Fair, Moderate, Poor, Very poor; above the last one = Extremely poor.
+// https://airindex.eea.europa.eu/AQI
+const BANDS = {
+  PM2_5: [5, 15, 50, 90, 140],
+  PM10:  [15, 45, 120, 195, 270],
+  NO2:   [10, 25, 60, 100, 150],
+  O3:    [60, 100, 120, 160, 180],
+  SO2:   [20, 40, 125, 190, 275],
+};
+const LEVELS = [
+  { name: "Good",           bg: "#50f0e6", fg: "#0f172a", advice: "Air is clean. Good time to air out the flat." },
+  { name: "Fair",           bg: "#50ccaa", fg: "#0f172a", advice: "Air is fine. OK to open the windows." },
+  { name: "Moderate",       bg: "#f0e641", fg: "#0f172a", advice: "Slightly polluted. A short airing is fine; sensitive people may notice." },
+  { name: "Poor",           bg: "#ff5050", fg: "#ffffff", advice: "Polluted. Better keep windows closed and air out later." },
+  { name: "Very poor",      bg: "#960032", fg: "#ffffff", advice: "Heavily polluted. Keep windows closed, limit time outdoors." },
+  { name: "Extremely poor", bg: "#7d2181", fg: "#ffffff", advice: "Extremely polluted. Keep windows closed, avoid exertion outdoors." },
+];
+function level(c, v) {
+  const b = BANDS[c];
+  if (!b || v == null) return null;
+  const i = b.findIndex(x => v <= x);
+  return i < 0 ? 5 : i;
+}
+function pill(c, v, extra = "") {
+  const i = level(c, v);
+  const style = i == null ? "" : ` style="background:${LEVELS[i].bg};color:${LEVELS[i].fg}"`;
+  return `<span class="val pill${extra}"${style}>${num(v)}</span>`;
+}
 const STALE_HOURS = 3;
 
 const $ = (id) => document.getElementById(id);
@@ -245,24 +281,29 @@ function avg(arr) { const v = arr.filter(x => x != null); return v.length >= arr
 
 function renderLatest(st, h) {
   const rows = [];
-  let oldest = null;
+  let oldest = null, worst = null;
   for (const c of st.comps) {
     const l = latest[st.code]?.[c];
     const series = h.series[c] || [];
     const a24 = avg(series.slice(-24));
     const lim = LIMITS[c];
-    const badHour = l && lim && lim.kind === "hourly" && l.v > lim.v;
-    const badDay = a24 != null && lim && lim.kind === "daily" && a24 > lim.v;
     const stale = l && !isFresh(l.t);
     if (l && !stale && (!oldest || l.t < oldest)) oldest = l.t;
-    rows.push("<tr><td><b>" + NAMES[c] + "</b></td>" +
-      '<td class="num"><span class="val' + (badHour ? " bad" : "") + '">' + (l ? num(l.v) : "–") + "</span>" +
-      (stale ? '<br><span class="muted">' + fmtFull.format(new Date(l.t)) + "</span>" : "") + "</td>" +
-      '<td class="num' + (badDay ? " bad" : "") + '">' + num(a24) + "</td>" +
-      '<td class="muted">' + (lim ? lim.text : "") + "</td></tr>");
+    const lv = l && !stale ? level(c, l.v) : null;
+    if (lv != null && (!worst || lv > worst.lv)) worst = { lv, c, v: l.v };
+    rows.push("<tr><td><b>" + NAMES[c] + "</b>" + (lim ? '<br><span class="muted small">limit ' + lim.text + "</span>" : "") + "</td>" +
+      '<td class="num">' + (l ? pill(c, l.v) : "–") +
+      (stale ? '<br><span class="muted small">' + fmtFull.format(new Date(l.t)) + "</span>" : "") + "</td>" +
+      '<td class="num">' + num(a24) + "</td>" +
+      "<td>" + (lv != null ? LEVELS[lv].name : '<span class="muted small">' + (BANDS[c] ? "" : "not rated") + "</span>") + "</td></tr>");
   }
   $("latestBody").innerHTML = rows.join("") || '<tr><td colspan="4" class="muted">No data</td></tr>';
-  $("latestNote").textContent = oldest ? "Last hour = average over " + hourLabel(oldest) + ". Values in µg/m³." : "No recent data from this station.";
+  $("latestNote").textContent = oldest ? "Last hour = average over " + hourLabel(oldest) + ". Values in µg/m³. Colours: European Air Quality Index (EEA)." : "No recent data from this station.";
+  if (worst) {
+    const L = LEVELS[worst.lv];
+    $("summary").innerHTML = `<div class="summary" style="background:${L.bg};color:${L.fg}"><b>${L.name}</b> · worst is ${NAMES[worst.c]}<br>${L.advice}</div>`;
+  } else $("summary").innerHTML = "";
+  $("legend").innerHTML = LEVELS.map(L => `<span style="background:${L.bg};color:${L.fg}">${L.name}</span>`).join("");
 }
 
 function renderNearest() {
@@ -277,7 +318,7 @@ function renderNearest() {
       if (!best || d < best.d) best = { st, d, l };
     }
     if (!best) continue;
-    rows.push("<tr><td><b>" + NAMES[c] + '</b></td><td class="num"><span class="val">' + num(best.l.v) + "</span></td>" +
+    rows.push("<tr><td><b>" + NAMES[c] + '</b></td><td class="num">' + pill(c, best.l.v) + "</td>" +
       '<td><a href="#" data-code="' + best.st.code + '">' + best.st.name + '</a> <span class="muted">' +
       best.d.toFixed(1).replace(".", ",") + " km</span></td></tr>");
   }
@@ -331,14 +372,14 @@ async function renderCommunity(pos) {
     const rising = a24 != null && now >= 10 && now > a24 * 1.5 && now - a24 >= 8;
     const map = `https://maps.sensor.community/#16/${s.lat}/${s.lon}`;
     return `<tr><td><a href="${map}" target="_blank" rel="noopener">${s.type} #${s.id}</a><br><span class="muted small">${s.d.toFixed(1).replace(".", ",")} km</span></td>` +
-      `<td class="num"><span class="val${rising ? " up" : ""}">${broken ? "?" : num(now)}${rising ? " ↑" : ""}</span>` +
+      `<td class="num">${broken ? '<span class="val">?</span>' : pill("PM2_5", now, rising ? " up" : "")}${rising ? " ↑" : ""}` +
       (s.now.P1 != null ? `<br><span class="muted small">PM10 ${num(s.now.P1)}</span>` : "") + "</td>" +
-      `<td class="num">${num(a1)}</td><td class="num">${num(a24)}</td></tr>`;
+      `<td class="num">${a1 == null ? "–" : pill("PM2_5", a1)}</td><td class="num">${a24 == null ? "–" : pill("PM2_5", a24)}</td></tr>`;
   }).join("");
   const newest = list.map(s => s.t).sort().pop();
   const t = new Date(newest.replace(" ", "T") + "Z");
   $("communityNote").textContent = `Within ${COMMUNITY_KM} km of ${here ? "you" : "the station"}. "Now" = 5-minute reading, last at ${fmtTime.format(t)}. ` +
-    "Cheap sensors can be off by 2–3× and read high in fog; compare each with its own averages. ↑ = clearly above its 24 h average.";
+    "Cheap sensors can be off by 2–3× and read high in fog; compare each with its own averages. ↑ = clearly above its 24 h average. Colours as above (PM2.5).";
 }
 
 function niceMax(v) {
@@ -368,7 +409,6 @@ function chartWidth() { return Math.max(300, Math.round($("charts").clientWidth 
 
 function chartSVG(c, vals, t0) {
   const W = chartWidth(), H = 140, L = 30, R = 4, T = 8, B = 18;
-  const lim = LIMITS[c];
   const present = vals.filter(v => v != null);
   const max = niceMax(Math.max(...present, 1));
   const x = (i) => L + (i / Math.max(1, vals.length - 1)) * (W - L - R);
@@ -399,9 +439,18 @@ function chartSVG(c, vals, t0) {
     g += `<line x1="${xx}" x2="${xx}" y1="${T}" y2="${H - B}" stroke="var(--grid)"/>`;
     g += `<text x="${xx}" y="${H - 6}" text-anchor="middle">${hh === 0 ? fmtDay.format(t) : hh + ":00"}</text>`;
   }
-  if (lim && lim.kind === "hourly" && lim.v <= max * 1.0) {
-    g += `<line x1="${L}" x2="${W - R}" y1="${y(lim.v)}" y2="${y(lim.v)}" stroke="var(--bad)" stroke-dasharray="4 3"/>`;
+  // faint colour bands of the European Air Quality Index behind the line
+  let bands = "";
+  if (BANDS[c]) {
+    let lo = 0;
+    BANDS[c].concat([Infinity]).forEach((hi, i) => {
+      if (lo >= max) return;
+      const top = Math.min(hi, max);
+      bands += `<rect x="${L}" width="${W - L - R}" y="${y(top).toFixed(1)}" height="${(y(lo) - y(top)).toFixed(1)}" fill="${LEVELS[i].bg}" opacity="0.22"/>`;
+      lo = hi;
+    });
   }
+  g = bands + g;
   const last = [...vals].reverse().find(v => v != null);
   return `<div class="chart"><h3>${NAMES[c]} <span data-readout>${last != null ? "last " + num(last) : "no data"}</span></h3>` +
     `<svg viewBox="0 0 ${W} ${H}" data-t0="${t0}" data-n="${vals.length}" data-l="${L}" data-r="${R}" data-w="${W}" data-vals='${JSON.stringify(vals)}'>` +
