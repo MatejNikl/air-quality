@@ -395,8 +395,12 @@ function fetchHour(ms) {
 async function fillBuildGap(code, h) {
   if (!LIVE_URL || !liveOk) return;
   const start = Date.parse(h.start);
-  const end = start + (Math.max(0, ...Object.values(h.series).map(a => a.length)) - 1) * HOUR;
-  const newest = Math.max(...Object.values(latest[code] || {}).map(x => Date.parse(x.t)));
+  // the build may already include slots for hours ČHMÚ hadn't published yet (as nulls), so the build's
+  // real end is the newest hour with any value
+  const lastIdx = Math.max(-1, ...Object.values(h.series).map(a => { let i = a.length - 1; while (i >= 0 && a[i] == null) i--; return i; }));
+  const end = start + lastIdx * HOUR;
+  // newest hour published for any station (a station may be missing from the newest file)
+  const newest = Math.max(...Object.values(latest).flatMap(o => Object.values(o).map(x => Date.parse(x.t))));
   const hours = [];
   for (let t = Math.max(end + HOUR, newest - 24 * HOUR); t < newest; t += HOUR) hours.push(t);
   for (const rows of await Promise.all(hours.map(fetchHour)))
