@@ -47,6 +47,8 @@ then put its URL into `LIVE_URL` in `site/index.html`. With `LIVE_URL` empty the
 - Checked on 2026 data, on weeks left out of the fit and with *measured* wind: "rise / fall / no clear change" was right
   72–77 % of the time for NO₂ (always saying "no change": 52–63 %) and 59–62 % for PM2.5 (45–60 %).
   With forecast wind it will be somewhat worse.
+- `archive/forecast/`: every ALADIN run the page used (kept only by us; ČHMÚ deletes them after about 3 days), saved to
+  compare the outlooks with what was then measured.
 - Ventilation classes (1700 / 2800 / 8600 m²/s) are ČHMÚ's, valid since 2025.
 
 ## Long-term history

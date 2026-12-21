@@ -420,7 +420,8 @@ def main():
     # The outlook is an extra: without it the page just doesn't show that part.
     try:
         import aladin
-        aladin.write_outlook(args.raw, os.path.join(data_dir, "outlook.json"), stations)
+        aladin.write_outlook(args.raw, os.path.join(data_dir, "outlook.json"), stations,
+                             os.path.join(os.path.dirname(os.path.abspath(args.archive)), "forecast"))
     except Exception as e:
         print(f"outlook skipped: {e!r}", file=sys.stderr)
 

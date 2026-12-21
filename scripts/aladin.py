@@ -65,8 +65,11 @@ def read_run(run, stations):
     return {"run": run, "stations": {code: {"wind": tidy(wind[code], 1), "vent": tidy(vent[code], None)} for code in wind}}
 
 
-def write_outlook(raw_dir, path, stations):
-    """Write the forecast and the fitted model for the page; the newest run is kept in raw_dir between builds."""
+def write_outlook(raw_dir, path, stations, keep_dir):
+    """Write the forecast and the fitted model for the page; the newest run is kept in raw_dir between builds.
+
+    Every run the page used is also saved in keep_dir (committed), because ČHMÚ deletes them after about 3 days
+    and they are needed to check later how good the outlook was."""
     cache = os.path.join(raw_dir, "aladin.json")
     data = None
     if os.path.exists(cache):
@@ -84,6 +87,12 @@ def write_outlook(raw_dir, path, stations):
         print(f"keeping the earlier ALADIN run {data['run']}: {e!r}", file=sys.stderr)   # each run covers 72 hours
     if data is None:
         raise RuntimeError("no ALADIN run available")
+    kept = os.path.join(keep_dir, data["run"] + ".json")
+    if not os.path.exists(kept):
+        os.makedirs(keep_dir, exist_ok=True)
+        with open(kept, "w") as f:   # "saved": from when on the page showed this run
+            json.dump({"saved": dt.datetime.now(dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"), **data}, f, separators=(",", ":"))
+            f.write("\n")
     start = dt.datetime.strptime(data["run"], "%Y%m%d%H").strftime("%Y-%m-%dT%H:%M:%SZ")
     with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "outlook_model.json")) as f:
         model = json.load(f)
