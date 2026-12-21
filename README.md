@@ -2,7 +2,7 @@
 
 A small web page showing the **raw hourly measurements** (PM10, PM2.5, NO₂, NOₓ, O₃, SO₂, CO)
 from the Czech Hydrometeorological Institute (ČHMÚ) station nearest to you, plus the last 31 days of history.
-No air quality index, no modelling: just what the stations measured.
+The measurements are shown as they are; the only modelled part is the short outlook, marked as a forecast.
 
 Live page: https://matejnikl.github.io/air-quality/
 
@@ -36,6 +36,18 @@ python3 -m http.server -d _site 8000
 so the page shows a new hour as soon as ČHMÚ publishes it, without waiting for the next GitHub run.
 Deploy it (Cloudflare dashboard → Workers & Pages → Create → Hello World → Edit code → paste → Deploy),
 then put its URL into `LIVE_URL` in `site/index.html`. With `LIVE_URL` empty the page works as before.
+
+## Outlook
+
+- `scripts/aladin.py` reads the wind and ventilation index forecast (72 hours) at each station from ČHMÚ's ALADIN
+  weather model, <https://opendata.chmi.cz/meteorology/weather/nwp_aladin/CZ_1km/>, during the hourly build. It needs
+  `pip install eccodes numpy`; without them the page is built without the outlook.
+- The page compares the coming night's expected NO₂ and PM2.5 (or PM10) with the last 3 hours, using a small regression
+  on recent readings, the usual daily pattern and the wind. `scripts/train_outlook.py` fits it (`scripts/outlook_model.json`).
+- Checked on 2026 data, on weeks left out of the fit and with *measured* wind: "rise / fall / no clear change" was right
+  72–77 % of the time for NO₂ (always saying "no change": 52–63 %) and 59–62 % for PM2.5 (45–60 %).
+  With forecast wind it will be somewhat worse.
+- Ventilation classes (1700 / 2800 / 8600 m²/s) are ČHMÚ's, valid since 2025.
 
 ## Long-term history
 

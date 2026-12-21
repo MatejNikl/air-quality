@@ -1,0 +1,91 @@
+"""Wind and ventilation forecast at the stations, from ČHMÚ's ALADIN weather model (open data).
+
+The ventilation index (m²/s) is the depth of the mixed layer times the mean wind in it: how well the
+air near the ground gets diluted. Needs the eccodes package to read the GRIB files.
+"""
+
+import bz2
+import concurrent.futures
+import datetime as dt
+import json
+import os
+import re
+import sys
+import tempfile
+
+import build
+
+BASE = "https://opendata.chmi.cz/meteorology/weather/nwp_aladin/CZ_1km/"
+FILE_URL = BASE + "{hh}/ALADCZ1K4opendata_{run}_{field}.grb.bz2"
+FIELDS = {"wind": "CLSWIND_SPEED", "vent": "CLPVEIND_MOD_XFU"}
+BOX = 3   # average over (2 * BOX + 1)² grid points, ~7 km: single points are too noisy
+
+
+def newest_run():
+    """Return 'YYYYMMDDHH' of the newest model run with all needed files."""
+    runs = []
+    for hh in ("00", "06", "12", "18"):
+        names = (build.fetch(f"{BASE}{hh}/") or b"").decode()
+        found = [set(re.findall(rf'href="ALADCZ1K4opendata_(\d{{10}})_{f}\.grb\.bz2"', names)) for f in FIELDS.values()]
+        runs += set.intersection(*found)
+    return max(runs) if runs else None
+
+
+def read_field(body, stations):
+    """Return {station code: [value per forecast hour]}, one list entry per hour from the run's start."""
+    import eccodes
+    import numpy as np
+
+    out = {st["code"]: [] for st in stations}
+    with tempfile.TemporaryFile() as f:
+        f.write(bz2.decompress(body))
+        f.seek(0)
+        step = 0
+        while (g := eccodes.codes_grib_new_from_file(f)) is not None:
+            get = lambda k: eccodes.codes_get(g, k)
+            if get("endStep") != step:
+                raise ValueError(f"expected forecast hour {step}, got {get('endStep')}")
+            grid = eccodes.codes_get_array(g, "values").reshape(get("Nj"), get("Ni"))
+            lat0, lon0 = get("latitudeOfFirstGridPointInDegrees"), get("longitudeOfFirstGridPointInDegrees")
+            dlat, dlon = get("jDirectionIncrementInDegrees"), get("iDirectionIncrementInDegrees")
+            for st in stations:
+                j, i = round((st["lat"] - lat0) / dlat), round((st["lon"] - lon0) / dlon)
+                box = grid[max(0, j - BOX):j + BOX + 1, max(0, i - BOX):i + BOX + 1]
+                out[st["code"]].append(float(np.mean(box)) if box.size else None)
+            eccodes.codes_release(g)
+            step += 1
+    return out
+
+
+def read_run(run, stations):
+    with concurrent.futures.ThreadPoolExecutor() as pool:   # ~15 MB each, ČHMÚ's server can be slow
+        bodies = pool.map(lambda f: build.fetch(FILE_URL.format(hh=run[8:], run=run, field=f)), FIELDS.values())
+        wind, vent = [read_field(body, stations) for body in bodies]
+    tidy = lambda values, digits: [None if v is None else round(v, digits) for v in values]
+    return {"run": run, "stations": {code: {"wind": tidy(wind[code], 1), "vent": tidy(vent[code], None)} for code in wind}}
+
+
+def write_outlook(raw_dir, path, stations):
+    """Write the forecast and the fitted model for the page; the newest run is kept in raw_dir between builds."""
+    cache = os.path.join(raw_dir, "aladin.json")
+    data = None
+    if os.path.exists(cache):
+        with open(cache) as f:
+            data = json.load(f)
+    try:
+        run = newest_run()
+        if run and (data is None or data["run"] != run or set(data["stations"]) != {s["code"] for s in stations}):
+            data = read_run(run, stations)
+            with open(cache, "w") as f:
+                json.dump(data, f, separators=(",", ":"))
+    except Exception as e:
+        if data is None:
+            raise
+        print(f"keeping the earlier ALADIN run {data['run']}: {e!r}", file=sys.stderr)   # each run covers 72 hours
+    if data is None:
+        raise RuntimeError("no ALADIN run available")
+    start = dt.datetime.strptime(data["run"], "%Y%m%d%H").strftime("%Y-%m-%dT%H:%M:%SZ")
+    with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "outlook_model.json")) as f:
+        model = json.load(f)
+    with open(path, "w") as f:
+        json.dump({"start": start, "model": model, "stations": data["stations"]}, f, separators=(",", ":"))

@@ -417,6 +417,13 @@ def main():
 
     build_community(os.path.join(data_dir, "community.json"))
 
+    # The outlook is an extra: without it the page just doesn't show that part.
+    try:
+        import aladin
+        aladin.write_outlook(args.raw, os.path.join(data_dir, "outlook.json"), stations)
+    except Exception as e:
+        print(f"outlook skipped: {e!r}", file=sys.stderr)
+
     print(f"stations: {len(stations)}, hours: {len(hours)}, downloaded: {downloaded}, "
           f"stations with data: {len(latest)}", file=sys.stderr)
 

@@ -35,6 +35,11 @@ jobs:
           key: raw-${{ github.run_id }}
           restore-keys: raw-
 
+      # Reads ČHMÚ's weather model files for the outlook; the build works without it.
+      - name: Install GRIB reader
+        continue-on-error: true
+        run: pip install --only-binary :all: eccodes==2.51.0 numpy
+
       - name: Download data and build site
         run: python3 scripts/build.py --raw raw --out _site
 

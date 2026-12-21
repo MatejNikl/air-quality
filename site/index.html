@@ -13,11 +13,13 @@
   :root {
     --bg: #f8fafc; --card: #fff; --text: #0f172a; --muted: #64748b; --line: #e2e8f0;
     --accent: #2563eb; --bad: #dc2626; --grid: #eef2f7;
+    --v0: #84b9f3; --v1: #338ced; --v2: #2370cd; --v3: #0f4a96;
     color-scheme: light dark;
   }
   @media (prefers-color-scheme: dark) {
     :root { --bg: #0b1120; --card: #111827; --text: #e5e7eb; --muted: #94a3b8; --line: #1f2937;
-            --accent: #60a5fa; --bad: #f87171; --grid: #1a2333; }
+            --accent: #60a5fa; --bad: #f87171; --grid: #1a2333;
+            --v0: #1757ac; --v1: #257de0; --v2: #6aabf1; --v3: #b6d5f8; }
   }
   * { box-sizing: border-box; }
   body { margin: 0; font: 16px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
@@ -60,6 +62,8 @@
   .pill { display: inline-block; min-width: 3.2em; text-align: center; padding: 1px 8px; border-radius: 999px; }
   .summary { border-radius: 10px; padding: 8px 12px; margin: 0 0 4px; }
   .summary b { font-size: 1.1rem; }
+  .outlook { border: 1px dashed var(--line); border-radius: 10px; padding: 8px 12px; margin: 6px 0 4px; font-size: .92rem; }
+  .key span::before { content: ""; display: inline-block; width: 10px; height: 10px; border-radius: 2px; margin-right: 4px; background: var(--c); }
   .legend { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 8px; }
   .legend span { font-size: .72rem; padding: 1px 6px; border-radius: 999px; }
   .small { font-size: .8rem; }
@@ -101,11 +105,19 @@
   <section class="card">
     <h2 data-i18n="latestH"></h2>
     <div id="summary"></div>
+    <div id="outlook"></div>
     <table id="nowTable">
       <tbody id="latestBody"></tbody>
     </table>
     <div class="muted small" id="latestNote" style="margin-top:6px"></div>
     <div class="legend" id="legend"></div>
+  </section>
+
+  <section class="card" id="ventCard" hidden>
+    <h2><span data-i18n="ventH"></span> <span class="muted" style="font-weight:400" data-i18n="ventSub"></span></h2>
+    <div id="vent"></div>
+    <div class="legend key" id="ventLegend"></div>
+    <div class="muted small" style="margin-top:6px" data-i18n="ventNote"></div>
   </section>
 
   <section class="card">
@@ -181,6 +193,19 @@ const I18N = {
       "Bars: yearly averages; red = above the legal annual limit (red dashed line), yellow = above the WHO guideline (yellow dashed line), green = below both. " +
       "Tapping a bar also shows how often the short-term limit was exceeded that year (PM10: 35 days a year allowed). The current year is still in progress.",
     days: "days", since: "since", soFar: " (so far)", yearlyAvg: "Yearly avg", tapBar: "tap a bar", who: "WHO",
+    tonight: "Tonight (22–06)", restOfNight: "Rest of the night (until 06)", forecast: "forecast",
+    // strong: NO2 is predicted noticeably more reliably than particles, so particles get softer wording
+    outFall: (c, v, strong) => `${c} ${strong ? "should" : "may"} fall to around ${v}`,
+    outRise: (c, v, strong) => `${c} ${strong ? "should" : "may"} rise to around ${v}`,
+    outStay: (c) => c + ": no clear change expected",
+    whyWind: (a, b, up) => `the wind should ${up ? "pick up" : "weaken"} (${a} → ${b} m/s)`,
+    whyClock: (up) => `levels here are usually ${up ? "higher" : "lower"} at that time than now`,
+    whyUsual: (up) => `it is unusually ${up ? "low" : "high"} for this hour, which rarely lasts`,
+    vent0: "poor", vent1: "slightly poor", vent2: "good", vent3: "very good",
+    ventNight0: "The air will barely mix overnight, so pollution disperses slowly.", ventNight1: "The air will mix rather poorly overnight.",
+    ventNight2: "The air should mix well overnight.", ventNight3: "The air should mix very well overnight.",
+    ventH: "Ventilation, next 3 days", ventSub: "· forecast",
+    ventNote: "How well wind and mixing dilute pollution (ventilation index, ČHMÚ's ALADIN weather model and classes). Numbers are wind speed in m/s. The better the ventilation, the faster dirty air clears.",
     raw: "raw", smoothed: "3 h avg, raw in grey", last: "last", noDataShort: "no data", mapErr: "Could not load the map.",
   },
   cs: {
@@ -223,6 +248,18 @@ const I18N = {
       "Sloupce: roční průměry; červená = nad zákonným ročním limitem (červená čárkovaná čára), žlutá = nad doporučením WHO (žlutá čárkovaná čára), zelená = pod oběma. " +
       "Klepnutím na sloupec uvidíte i počet překročení krátkodobého limitu v daném roce (PM10: povoleno 35 dní ročně). Letošní rok ještě neskončil.",
     days: "denní průměry", since: "od", soFar: " (zatím)", yearlyAvg: "Roční průměr", tapBar: "klepněte na sloupec", who: "WHO",
+    tonight: "Dnes v noci (22–06)", restOfNight: "Zbytek noci (do 06)", forecast: "předpověď",
+    outFall: (c, v, strong) => `${c} ${strong ? "nejspíš" : "možná"} klesne zhruba na ${v}`,
+    outRise: (c, v, strong) => `${c} ${strong ? "nejspíš" : "možná"} stoupne zhruba na ${v}`,
+    outStay: (c) => c + ": výraznou změnu nečekáme",
+    whyWind: (a, b, up) => `vítr má ${up ? "zesílit" : "zeslábnout"} (${a} → ${b} m/s)`,
+    whyClock: (up) => `v tu dobu tu bývají hodnoty ${up ? "vyšší" : "nižší"} než teď`,
+    whyUsual: (up) => `na tuto hodinu je teď nezvykle ${up ? "nízko" : "vysoko"}, což obvykle nevydrží`,
+    vent0: "nepříznivé", vent1: "mírně nepříznivé", vent2: "dobré", vent3: "velmi dobré",
+    ventNight0: "Vzduch se v noci téměř nebude promíchávat, znečištění se bude rozptylovat pomalu.", ventNight1: "Vzduch se v noci bude promíchávat spíš hůř.",
+    ventNight2: "Vzduch by se v noci měl dobře promíchávat.", ventNight3: "Vzduch by se v noci měl velmi dobře promíchávat.",
+    ventH: "Rozptylové podmínky na 3 dny", ventSub: "· předpověď",
+    ventNote: "Jak dobře vítr a promíchávání ředí znečištění (ventilační index, model ALADIN a třídy ČHMÚ). Čísla udávají rychlost větru v m/s. Čím lepší podmínky, tím rychleji se vzduch vyčistí.",
     raw: "nevyhlazeně", smoothed: "průměr 3 h, nevyhlazená data šedě", last: "poslední", noDataShort: "žádná data", mapErr: "Mapu se nepodařilo načíst.",
   },
 };
@@ -304,6 +341,7 @@ let here = null;            // {lat, lon}
 let current = null;         // selected station code
 let range = Number(localStorage.getItem("range") || 72);
 const histCache = {};
+let forecast = null;        // data/outlook.json: ČHMÚ wind and ventilation forecast + the fitted outlook model
 let sources = [];           // [{c, st, d}] which station each pollutant row (and chart) comes from
 // fetch data/<kind>/<code>.json once; hourly histories get the newest live hour appended
 async function load(kind, code) {
@@ -346,7 +384,9 @@ async function getJSON(url) {
 async function init() {
   applyStatic();
   try {
-    const [s, l] = await Promise.all([getJSON("data/stations.json"), getJSON("data/latest.json")]);
+    const [s, l, f] = await Promise.all([getJSON("data/stations.json"), getJSON("data/latest.json"),
+      getJSON("data/outlook.json").catch(() => null)]);   // the page works without the outlook
+    forecast = f;
     stations = s.stations; latest = l.latest; seriesMap = s.series || {};
     await mergeLive(seriesMap);
   } catch (e) {
@@ -606,6 +646,117 @@ function renderLatest(st) {
     $("summary").innerHTML = `<div class="summary" style="background:${L.bg};color:${L.fg}"><b>${L.name}</b> · ${t("worstIs")} ${NAMES[worst.c]}<br>${L.advice}</div>`;
   } else $("summary").innerHTML = "";
   $("legend").innerHTML = LEVELS.map(L => `<span style="background:${L.bg};color:${L.fg}">${L.name}</span>`).join("");
+  renderOutlook(st);
+}
+
+// ---- outlook: will tonight be better or worse than now, and why ----
+const mean = (a) => { const v = a.filter(x => x != null && isFinite(x)); return v.length ? v.reduce((p, q) => p + q, 0) / v.length : null; };
+const range0 = (n) => [...Array(n).keys()];
+
+// Expected average of the coming night (22-06, or what is left of it) against the last 3 hours.
+// Same formula as scripts/train_outlook.py, with the forecast wind in place of the measured one.
+function outlookFor(src, c, night) {
+  const { offset, minChange, coef } = forecast.model;
+  const h = histCache[src.code], wx = forecast.stations[src.code], last = latest[src.code]?.[c];
+  if (!coef[c] || !h || !wx || !last || !isFresh(last.t)) return null;
+  const s = h.series[c], now = Math.round((Date.parse(last.t) - Date.parse(h.start)) / HOUR);
+  const x = (i) => s[i] == null ? null : Math.log(Math.max(s[i], 0) + offset);
+  const usual = (i) => { const v = range0(30).map(d => x(i - 24 * (d + 1))).filter(v => v != null); return v.length >= 15 ? mean(v) : null; };
+  const anomaly = (n, need) => {
+    const v = range0(n).map(k => [x(now - k), usual(now - k)]).filter(([a, b]) => a != null && b != null).map(([a, b]) => a - b);
+    return v.length >= need ? mean(v) : null;
+  };
+  const w0 = Math.round((Date.parse(last.t) - Date.parse(forecast.start)) / HOUR);
+  const wind = (i) => wx.wind[w0 + i] == null ? null : Math.log(wx.wind[w0 + i] + 0.5);
+  const a3 = anomaly(3, 2), a24 = anomaly(24, 16), wNow = mean([wind(0), wind(-1), wind(-2)]), usualNow = usual(now);
+  const leads = night.map(ts => (ts - Date.parse(last.t)) / HOUR).filter(h => h >= 1 && h <= coef[c].length), parts = [];
+  for (const lead of leads) {
+    const u = usual(now + lead), wAt = wind(lead), wAvg = mean(range0(Math.min(lead, 6)).map(k => wind(lead - k)));
+    if ([a3, a24, wNow, usualNow, u, wAt].includes(null)) return null;
+    const b = coef[c][lead - 1];
+    parts.push({
+      value: Math.exp(u + b[0] + b[1] * a3 + b[2] * a24 + b[3] * wNow + b[4] * wAt + b[5] * wAvg) - offset,
+      clock: u - usualNow, wind: b[4] * (wAt - wNow) + b[5] * (wAvg - wNow), speed: wx.wind[w0 + lead],
+    });
+  }
+  if (!parts.length) return null;
+  const recent = mean([s[now], s[now - 1], s[now - 2]]), value = mean(parts.map(p => p.value));
+  const dir = Math.abs(value - recent) > Math.max(minChange[c], 0.25 * recent) ? Math.sign(value - recent) : 0;
+  // the reason is whatever pushes hardest in the predicted direction
+  const speed0 = Math.exp(wNow) - 0.5, speed1 = mean(parts.map(p => p.speed));
+  const why = [
+    [mean(parts.map(p => p.wind)), () => t("whyWind", num(speed0), num(speed1), speed1 > speed0)],
+    [mean(parts.map(p => p.clock)), () => t("whyClock", dir > 0)],
+    [-a3 * (1 - mean(leads.map(l => coef[c][l - 1][1]))), () => t("whyUsual", dir > 0)],
+  ].sort((p, q) => dir * (q[0] - p[0]))[0];
+  return { dir, value, why: dir * why[0] > 0.05 ? why[1]() : null };
+}
+
+// hours (start times) of the coming night, or of what is left of the current one
+const isNight = (ts) => { const hr = Number(fmtHour.format(new Date(ts))); return hr >= 22 || hr < 6; };
+function nightHours(now) {
+  let ts = now;
+  while (!isNight(ts)) ts += HOUR;
+  const out = [];
+  for (; isNight(ts); ts += HOUR) out.push(ts);
+  return out;
+}
+
+// ČHMÚ's classes of the ventilation index (m²/s): poor, slightly poor, good, very good
+const VENT = [1700, 2800, 8600];
+const ventClass = (v) => VENT.filter(x => v > x).length;
+const median = (a) => { const v = a.filter(x => x != null).sort((p, q) => p - q); return v.length ? v[v.length >> 1] : null; };
+
+function renderOutlook(st) {
+  $("outlook").innerHTML = "";
+  const wx = forecast?.stations[st.code], start = forecast && Date.parse(forecast.start);
+  const nowI = Math.floor((Date.now() - start) / HOUR);
+  $("ventCard").hidden = !wx || nowI >= wx.vent.length - 24;   // hide a forecast that is about to run out
+  if ($("ventCard").hidden) return;
+  renderVent(wx, start, nowI);
+
+  const nowTs = start + nowI * HOUR, night = nightHours(nowTs);
+  // one pollutant from traffic and one kind of particles; PM10 only where PM2.5 isn't available
+  const lines = [];
+  for (const cs of [["NO2"], ["PM2_5", "PM10"]]) {
+    const src = cs.map(c => sources.find(x => x.c === c)).find(Boolean), o = src && outlookFor(src.st, src.c, night);
+    if (!o) continue;
+    const name = "<b>" + NAMES[src.c] + "</b>";
+    lines.push(o.dir ? t(o.dir > 0 ? "outRise" : "outFall", name, Math.round(o.value), src.c === "NO2") + (o.why ? ": " + o.why : "") + "." : t("outStay", name) + ".");
+  }
+  if (!lines.length) return;
+  const vent = median(night.map(ts => wx.vent[(ts - start) / HOUR]));
+  if (vent != null) lines.push(t("ventNight" + ventClass(vent)));
+  $("outlook").innerHTML = `<div class="outlook"><b>${t(isNight(nowTs) ? "restOfNight" : "tonight")}</b> <span class="muted">· ${t("forecast")}</span><br>${lines.join("<br>")}</div>`;
+}
+
+// 3-hour blocks: height and shade = ventilation class, numbers below = wind speed
+function renderVent(wx, start, nowI) {
+  const W = chartWidth(), H = 84, L = 2, R = 2, T = 4, base = 44;
+  const STEP = 3;
+  let i0 = Math.max(0, nowI);
+  while (Number(fmtHour.format(new Date(start + i0 * HOUR))) % STEP) i0--;
+  const blocks = [];
+  for (let i = i0; i + STEP <= wx.vent.length && blocks.length < 24; i += STEP)
+    blocks.push({ ts: start + i * HOUR, vent: median(wx.vent.slice(Math.max(0, i), i + STEP)), wind: mean(wx.wind.slice(Math.max(0, i), i + STEP)) });
+  const w = (W - L - R) / blocks.length;
+  let g = "";
+  blocks.forEach((b, i) => {
+    const xx = L + i * w, hr = Number(fmtHour.format(new Date(b.ts)));
+    if (b.vent != null) {
+      const k = ventClass(b.vent), hh = (k + 1) * (base - T) / 4;
+      g += `<rect x="${(xx + 1).toFixed(1)}" y="${base - hh}" width="${(w - 2).toFixed(1)}" height="${hh}" rx="2" style="fill:var(--v${k})"/>`;
+    }
+    if (i % 2 === 0 && b.wind != null) g += `<text x="${(xx + w / 2).toFixed(1)}" y="${base + 14}" text-anchor="middle">${Math.round(b.wind)}</text>`;
+    if (hr % 12 === 0) g += `<line x1="${xx.toFixed(1)}" x2="${xx.toFixed(1)}" y1="${T}" y2="${H - 16}" stroke="var(--line)"/>` +
+      `<text x="${xx.toFixed(1)}" y="${H - 5}" text-anchor="${i ? "middle" : "start"}">${hr ? hr + ":00" : fmtDay.format(new Date(b.ts))}</text>`;
+  });
+  const tips = blocks.map(b => `${fmtDay.format(new Date(b.ts))} ${fmtTime.format(new Date(b.ts))}–${fmtTime.format(new Date(b.ts + STEP * HOUR))}: ${b.vent == null ? "–" : t("vent" + ventClass(b.vent))}, ${num(b.wind)} m/s`);
+  $("vent").innerHTML = `<div class="chart" style="margin:0"><h3><span data-readout>${esc(tips[0])}</span></h3>` +
+    `<svg data-kind="f" viewBox="0 0 ${W} ${H}" data-n="${blocks.length}" data-l="${L}" data-r="${R}" data-w="${W}" data-tips='${esc(JSON.stringify(tips))}'>${g}` +
+    `<line data-cursor x1="0" x2="0" y1="${T}" y2="${base}" stroke="var(--text)" visibility="hidden"/></svg></div>`;
+  $("vent").querySelectorAll("svg").forEach(attachHover);
+  $("ventLegend").innerHTML = [0, 1, 2, 3].map(k => `<span style="--c:var(--v${k})">${t("vent" + k)}</span>`).join("");
 }
 
 // ---- sensor.community: live 5-min values fetched directly, 1 h / 24 h averages from our build ----
