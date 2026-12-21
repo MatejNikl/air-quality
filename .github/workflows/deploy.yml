@@ -51,14 +51,13 @@ jobs:
           fi
 
       # GitHub disables scheduled workflows in public repos after 60 days without activity;
-      # the two workflows keep each other enabled (this one once a day).
+      # the two workflows keep each other enabled. Done on every run, because GitHub skips many
+      # scheduled runs; a failure here must not block the deploy.
       - name: Keep the monthly archive workflow enabled
-        if: github.event_name == 'schedule'
+        continue-on-error: true
         env:
           GH_TOKEN: ${{ github.token }}
-        run: |
-          [ "$(date -u +%H)" = "03" ] || exit 0
-          gh api -X PUT "repos/${{ github.repository }}/actions/workflows/verified.yml/enable"
+        run: gh api -X PUT "repos/${{ github.repository }}/actions/workflows/verified.yml/enable"
 
       - name: Save raw data cache
         uses: actions/cache/save@v4
