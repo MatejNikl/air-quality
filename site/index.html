@@ -128,7 +128,7 @@
         <button type="button" data-h="72">3 d</button>
         <button type="button" data-h="168">7 d</button>
         <button type="button" data-h="744">31 d</button>
-        <button type="button" data-h="2208">3 m</button>
+        <button type="button" data-h="2208" data-i18n="r3m">3 m</button>
         <button type="button" data-h="8784" data-i18n="r1y">1 y</button>
         <button type="button" data-h="999999" data-i18n="rAll">All</button>
       </div>
@@ -158,7 +158,7 @@ const I18N = {
     mapBtn: "🗺 Map", mapTitle: "Pick a place on the map",
     mapHint: "Tap anywhere to see air quality there, or tap a station dot. Dots are coloured by the station's latest rating.",
     latestH: "Latest measurements", thPollutant: "Pollutant", thLastHour: "Last hour", th24: "24 h avg", thRating: "Rating",
-    thTrend: "24 h", otherNote: " Pollutants this station doesn't measure come from the nearest station that does, if close enough (named in blue, also under its chart).", historyH: "History", r1y: "1 y", rAll: "All",
+    thTrend: "24 h", otherNote: " Pollutants this station doesn't measure come from the nearest station that does, if close enough (named in blue, also under its chart).", historyH: "History", r3m: "3 m", r1y: "1 y", rAll: "All",
     communityH: "Community sensors nearby", communitySub: "· live, approximate", thSensor: "Sensor", thPmNow: "PM2.5 now", th1h: "1 h avg",
     avgAge: (m) => m < 60 ? m + " min old" : Math.round(m / 60) + " h old",
     footer: 'Hourly averages measured by ČHMÚ stations, unverified operational data. Source: <a href="https://opendata.chmi.cz/air_quality/">ČHMÚ open data</a> (CC BY 4.0). ' +
@@ -213,13 +213,13 @@ const I18N = {
     mapBtn: "🗺 Mapa", mapTitle: "Vybrat místo na mapě",
     mapHint: "Klepněte kamkoli na mapu a uvidíte kvalitu ovzduší v tom místě, nebo klepněte na tečku stanice. Barva tečky odpovídá aktuálnímu hodnocení stanice.",
     latestH: "Aktuální měření", thPollutant: "Látka", thLastHour: "Poslední hodina", th24: "Průměr 24 h", thRating: "Hodnocení",
-    thTrend: "24 h", otherNote: " Látky, které tato stanice neměří, se berou z nejbližší stanice, která je měří, pokud je dost blízko; její název je uveden modře (i pod grafem).", historyH: "Historie", r1y: "1 rok", rAll: "Vše",
+    thTrend: "24 h", otherNote: " Látky, které tato stanice neměří, se berou z nejbližší stanice, která je měří, pokud je dost blízko; její název je uveden modře (i pod grafem).", historyH: "Historie", r3m: "3 měs.", r1y: "1 rok", rAll: "Vše",
     communityH: "Komunitní senzory poblíž", communitySub: "· živě, orientačně", thSensor: "Senzor", thPmNow: "PM2.5 teď", th1h: "Průměr 1 h",
     avgAge: (m) => "stáří " + (m < 60 ? m + " min" : Math.round(m / 60) + " h"),
     footer: 'Hodinové průměry naměřené stanicemi ČHMÚ, neověřená operativní data. Zdroj: <a href="https://opendata.chmi.cz/air_quality/">otevřená data ČHMÚ</a> (CC BY 4.0). ' +
       'Časy jsou místní. Hodnoty v µg/m³. Komunitní senzory: <a href="https://sensor.community">sensor.community</a> (ODbL), levná čidla, vhodná spíš pro zachycení změn než přesných hodnot. ' +
       '<a href="https://github.com/MatejNikl/air-quality">Zdrojový kód</a>.',
-    lv0: "Dobrá", lv1: "Uspokojivá", lv2: "Střední", lv3: "Špatná", lv4: "Velmi špatná", lv5: "Extrémně špatná",
+    lv0: "Dobrá", lv1: "Přijatelná", lv2: "Střední", lv3: "Špatná", lv4: "Velmi špatná", lv5: "Extrémně špatná",
     adv0: "Vzduch je čistý. Ideální čas vyvětrat.", adv1: "Vzduch je v pořádku. Klidně otevřete okna.",
     adv2: "Mírně znečištěno. Krátké vyvětrání nevadí, citliví lidé to mohou pocítit.", adv3: "Znečištěno. Raději nechte okna zavřená a vyvětrejte později.",
     adv4: "Silně znečištěno. Nechte okna zavřená, omezte pobyt venku.", adv5: "Extrémně znečištěno. Nechte okna zavřená, venku se nenamáhejte.",
@@ -237,14 +237,14 @@ const I18N = {
     noRecentStation: "Tato stanice nemá čerstvá data.",
     noisyNote: " * Hodinové hodnoty prachu z této stanice silně kolísají, proto se zobrazuje tříhodinový průměr.",
     worstIs: "nejhorší je",
-    communityErr: "Komunitní senzory se nepodařilo načíst.", noSensors: (k) => "Do " + k + " km nehlásí žádný venkovní senzor.",
+    communityErr: "Komunitní senzory se nepodařilo načíst.", noSensors: (k) => "Do " + k + " km není žádný aktivní venkovní senzor.",
     communityNote: (k, where, time) => `Do ${k} km od ${where}. „Teď“ = pětiminutové měření, poslední v ${time}. ` +
       "Levná čidla se mohou mýlit i 2–3× a v mlze ukazují víc, proto porovnávejte každé hlavně s jeho vlastními průměry. ↑ = výrazně nad vlastním 24h průměrem. Barvy jako výše (PM2.5).",
     wherePicked: "vybraného místa", whereYou: "vás", whereStation: "stanice",
     noHistory: "Žádná historie.", noDaily: "Pro tuto stanici zatím nejsou denní data.", noLong: "Pro tuto stanici není dlouhodobá historie.",
     dailyNote: "Denní průměry; stínovaná oblast ukazuje rozpětí od nejnižší po nejvyšší hodinu dne. Barevná pásma platí pro hodinové hodnoty, zde jsou jen orientační.",
     longNote: "Čára: měsíční průměry (ověřená data ČHMÚ do loňského roku, letos živá data stanice); stínovaná oblast ukazuje rozpětí od nejnižšího po nejvyšší denní průměr v měsíci; " +
-      "barevná pásma jsou hodinové úrovně indexu, takže měsíční průměr leží níž než hodiny, ze kterých vznikl. " +
+      "barevná pásma platí pro hodinové hodnoty; měsíční průměr vyhlazuje špičky, takže vychází níž než nejhorší hodiny. " +
       "Sloupce: roční průměry; červená = nad zákonným ročním limitem (červená čárkovaná čára), žlutá = nad doporučením WHO (žlutá čárkovaná čára), zelená = pod oběma. " +
       "Klepnutím na sloupec uvidíte i počet překročení krátkodobého limitu v daném roce (PM10: povoleno 35 dní ročně). Letošní rok ještě neskončil.",
     days: "denní průměry", since: "od", soFar: " (zatím)", yearlyAvg: "Roční průměr", tapBar: "klepněte na sloupec", who: "WHO",
@@ -254,7 +254,7 @@ const I18N = {
     outStay: (c) => c + ": výraznou změnu nečekáme",
     whyWind: (a, b, up) => `vítr má ${up ? "zesílit" : "zeslábnout"} (${a} → ${b} m/s)`,
     whyClock: (up) => `v tu dobu tu bývají hodnoty ${up ? "vyšší" : "nižší"} než teď`,
-    whyUsual: (up) => `na tuto hodinu je teď nezvykle ${up ? "nízko" : "vysoko"}, což obvykle nevydrží`,
+    whyUsual: (up) => `hodnota je na tuto hodinu nezvykle ${up ? "nízká" : "vysoká"}, což obvykle nevydrží`,
     vent0: "nepříznivé", vent1: "mírně nepříznivé", vent2: "dobré", vent3: "velmi dobré",
     ventNight0: "Vzduch se v noci téměř nebude promíchávat, znečištění se bude rozptylovat pomalu.", ventNight1: "Vzduch se v noci bude promíchávat spíš hůř.",
     ventNight2: "Vzduch by se v noci měl dobře promíchávat.", ventNight3: "Vzduch by se v noci měl velmi dobře promíchávat.",
