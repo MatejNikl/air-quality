@@ -15,6 +15,7 @@ import argparse
 import concurrent.futures
 import csv
 import datetime as dt
+import http.client
 import io
 import json
 import os
@@ -59,7 +60,7 @@ def fetch(url, retries=3):
             if e.code == 404:
                 return None
             err = e
-        except (urllib.error.URLError, TimeoutError, ConnectionError) as e:
+        except (urllib.error.URLError, TimeoutError, ConnectionError, http.client.HTTPException) as e:
             err = e
         time.sleep(2 * (attempt + 1))
     raise RuntimeError(f"failed to download {url}: {err}")
