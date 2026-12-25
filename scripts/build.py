@@ -151,11 +151,14 @@ def build_community(path):
     sensors = {}
     for period in ("1h", "24h"):
         try:
-            body = fetch(COMMUNITY_URL.format(period=period))
-        except RuntimeError as e:
+            rows = json.loads(fetch(COMMUNITY_URL.format(period=period)) or b"null")
+        except (RuntimeError, ValueError) as e:
             print(f"community {period}: {e}", file=sys.stderr)
             continue
-        for r in json.loads(body or b"[]"):
+        if not isinstance(rows, list):   # the server sometimes answers with just "null"
+            print(f"community {period}: no list in the answer", file=sys.stderr)
+            continue
+        for r in rows:
             loc = r.get("location") or {}
             if loc.get("country") != "CZ" or loc.get("indoor"):
                 continue
@@ -175,6 +178,8 @@ def build_community(path):
                 "type": r["sensor"]["sensor_type"]["name"],
             })
             s[period] = vals
+    if not sensors:
+        raise RuntimeError("no community averages available")
     generated = dt.datetime.now(dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
     with open(path, "w") as f:
         json.dump({"generated": generated, "sensors": sensors}, f, separators=(",", ":"))
@@ -416,7 +421,11 @@ def main():
     with open(os.path.join(data_dir, "latest.json"), "w") as f:
         json.dump({"generated": generated, "latest": latest}, f, separators=(",", ":"))
 
-    build_community(os.path.join(data_dir, "community.json"))
+    # The averages are an extra: without them the page shows only the sensors' live values.
+    try:
+        build_community(os.path.join(data_dir, "community.json"))
+    except Exception as e:
+        print(f"community averages skipped: {e!r}", file=sys.stderr)
 
     # The outlook is an extra: without it the page just doesn't show that part.
     try:
