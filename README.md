@@ -15,6 +15,10 @@ Live page: https://matejnikl.github.io/air-quality/
 - ČHMÚ's server does not allow browsers to fetch these files from another site (no CORS headers),
   so a GitHub Actions workflow (`.github/workflows/deploy.yml`) runs every hour, downloads the data with
   `scripts/build.py`, turns it into small JSON files and deploys them with the page to GitHub Pages.
+- 27 stations of other owners (cities, health institutes, companies; `scripts/extra_stations.json`) are only on ČHMÚ's
+  website, [CC BY 4.0](https://www.chmi.cz/vylou%C4%8Den%C3%AD-odpov%C4%9Bdnosti) too. The build reads the feed behind the
+  website's charts, which holds the last 48 hours, and keeps the history from 2026-12-23 on. The feed is undocumented: if it
+  changes, only these stations drop out. It labels hours by their end, the open data by their start.
 - The page (`site/index.html`, no dependencies) uses your phone's location to pick the nearest station.
 
 ## Run locally
@@ -34,6 +38,8 @@ python3 -m http.server -d _site 8000
 
 `worker/worker.js` relays ČHMÚ's newest hourly file to the page with the CORS header ČHMÚ lacks,
 so the page shows a new hour as soon as ČHMÚ publishes it, without waiting for the next GitHub run.
+It also relays the newest values and last 48 hours of the 27 extra stations (`/web/` routes). Without those routes
+(an older `worker.js`) these stations are only as new as the last GitHub run, and the page says so.
 Deploy it (Cloudflare dashboard → Workers & Pages → Create → Hello World → Edit code → paste → Deploy),
 then put its URL into `LIVE_URL` in `site/index.html`. With `LIVE_URL` empty the page works as before.
 

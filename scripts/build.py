@@ -2,7 +2,8 @@
 """Download ČHMÚ hourly air quality open data and build the static JSON files
 the web page reads.
 
-Source: https://opendata.chmi.cz/air_quality/ (CC BY 4.0, Czech Hydrometeorological Institute)
+Source: https://opendata.chmi.cz/air_quality/ (CC BY 4.0, Czech Hydrometeorological Institute);
+for the stations of other owners in extra_stations.json, the feed behind the charts on www.chmi.cz (CC BY 4.0).
 
 Usage: python3 scripts/build.py --raw raw --out _site [--days 31]
 
@@ -37,6 +38,11 @@ VALID_VALUE_TYPES = {8, 9, 10, 11}
 # Hours this recent are downloaded again on every run, in case ČHMÚ amends them.
 REFRESH_HOURS = 3
 COMPONENT_ORDER = ["PM10", "PM2_5", "NO2", "NOx", "O3", "SO2", "CO"]
+
+# Stations of other owners (cities, health institutes, companies) are only on ČHMÚ's website, not in the open data.
+# This feed behind the website's charts holds a station's last 48 hours. It is undocumented and may change any time.
+EXTRA_URL = "https://data-provider.chmi.cz/api/graphs/graf.ovzdusi-kvalita/{code}"
+EXTRA_STATIONS = os.path.join(os.path.dirname(os.path.abspath(__file__)), "extra_stations.json")
 
 COMMUNITY_URL = "https://data.sensor.community/static/v2/data.{period}.json"
 
@@ -186,7 +192,46 @@ def build_community(path):
     print(f"community sensors: {len(sensors)}", file=sys.stderr)
 
 
-def update_daily_archive(archive_dir, raw_dir, series, first_hour, last_complete_hour):
+def update_extra_history(code, path, oldest):
+    """Merge the station's last 48 hours into path, the history kept between runs, and return the hours since
+    oldest as {component: {hour datetime UTC: value}}."""
+    history = {}
+    if os.path.exists(path):
+        with open(path) as f:
+            history = json.load(f)
+    try:
+        for point in json.loads(fetch(EXTRA_URL.format(code=code)) or b"{}")["dataPoints"]:
+            # this feed labels an hour by its end, the open data (and this page) by its start
+            hour = dt.datetime.fromisoformat(point["timestamp"].replace("Z", "+00:00")) - dt.timedelta(hours=1)
+            for comp in COMPONENT_ORDER:
+                value = point["values"].get(f"{comp}_1H")
+                if value is not None:
+                    history.setdefault(comp, {})[hour.isoformat()] = float(value)
+    except Exception as e:   # an extra: without the feed, the page keeps what was saved before
+        print(f"extra station {code}: {e!r}", file=sys.stderr)
+    history = {comp: {h: v for h, v in hours.items() if h >= oldest.isoformat()} for comp, hours in history.items()}
+    history = {comp: hours for comp, hours in history.items() if hours}
+    with open(path, "w") as f:
+        json.dump(history, f, separators=(",", ":"))
+    return {comp: {dt.datetime.fromisoformat(h): v for h, v in hours.items()} for comp, hours in history.items()}
+
+
+def load_extra_stations(raw_dir, oldest, known):
+    """Return (stations, {code: history}) of the extra stations with any data, leaving out the known codes."""
+    with open(EXTRA_STATIONS) as f:
+        stations = [s for s in json.load(f) if s["code"] not in known]
+    folder = os.path.join(raw_dir, "extra")
+    os.makedirs(folder, exist_ok=True)
+    with concurrent.futures.ThreadPoolExecutor(max_workers=4) as pool:
+        histories = list(pool.map(lambda s: update_extra_history(
+            s["code"], os.path.join(folder, s["code"] + ".json"), oldest), stations))
+    found = [(s, h) for s, h in zip(stations, histories) if h]
+    print(f"extra stations: {len(found)} of {len(stations)} with data", file=sys.stderr)
+    return ([{**s, "extra": True, "comps": [c for c in COMPONENT_ORDER if c in h]} for s, h in found],
+            {s["code"]: h for s, h in found})
+
+
+def update_daily_archive(archive_dir, raw_dir, series, extra, first_hour, last_complete_hour):
     """Compute daily mean/min/max per station and pollutant for every local (Prague) day whose
     hours all lie between first_hour and last_complete_hour, and merge them into
     archive_dir/<station>.json as {comp: {"YYYY-MM-DD": [mean, min, max, hours]}}.
@@ -220,6 +265,10 @@ def update_daily_archive(archive_dir, raw_dir, series, first_hour, last_complete
                         s = series.get(reg)
                         if s and hour == h:
                             vals.setdefault((s[0], s[1]), []).append(value)
+            for code, comps in extra.items():
+                for comp, by_hour in comps.items():
+                    if h in by_hour:
+                        vals.setdefault((code, comp), []).append(by_hour[h])
             h += dt.timedelta(hours=1)
         key = day.isoformat()
         for (code, comp), v in vals.items():
@@ -350,8 +399,11 @@ def main():
         list(pool.map(download, todo))
     downloaded = len(todo)
 
+    extra_stations, extra = load_extra_stations(args.raw, start, {s["code"] for s in stations})
+    stations += extra_stations
+
     # Daily averages for all complete days we have raw files for (ČHMÚ publishes ~30 min after the hour).
-    archive = update_daily_archive(args.archive, args.raw, series, fetch_hours[0], now - dt.timedelta(hours=2))
+    archive = update_daily_archive(args.archive, args.raw, series, extra, fetch_hours[0], now - dt.timedelta(hours=2))
     write_daily_site(archive, os.path.join(data_dir, "daily"), now.astimezone(LOCAL_TZ).date())
     write_longterm_site(os.path.join(os.path.dirname(os.path.abspath(args.archive)), "longterm"), archive,
                         os.path.join(data_dir, "longterm"), now.astimezone(LOCAL_TZ).date())
@@ -385,6 +437,9 @@ def main():
     if now_body:
         for row in parse_csv(now_body.decode("utf-8-sig")):
             add(*row)
+
+    for code, comps in extra.items():
+        data[code] = {comp: {index[h]: v for h, v in by_hour.items() if h in index} for comp, by_hour in comps.items()}
 
     latest = {}
     for st in stations:
