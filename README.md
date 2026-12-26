@@ -62,8 +62,12 @@ then put its URL into `LIVE_URL` in `site/index.html`. With `LIVE_URL` empty the
 
 - The "Typical day" button in History shows the average of each hour of the day, weekdays apart from weekends and Czech
   public holidays, without the highest and lowest tenth of values. The latest value is a dot. `scripts/build.py` computes it into `data/typical/`.
-- It uses the last 92 days, so the build keeps that many hourly files in its cache. 31 days have only about 9 weekend days,
-  and in a check on December 2026 data the pattern was then mostly noise, above all for PM.
+- It uses the last 61 days plus 46 days either side of today's date in each of the two years before. Tested on Prague
+  stations by predicting each following week from January 2025 to December 2026, this beat the last 1, 2, 3, 6 or 12
+  months alone (error 6–20 % lower than with the last 3 months). Separate lines for Saturday and Sunday, or for Friday,
+  made no difference.
+- `archive/hourly/`: hourly values by month, for that. 2024 and 2025 come from ČHMÚ's verified archive
+  (`scripts/import_hourly.py`), 2026 from its open data; the build adds each finished month.
 - Stations of other owners get it once enough days have been collected (20 weekdays or 10 free days).
 
 ## Long-term history

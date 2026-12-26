@@ -219,7 +219,7 @@ const I18N = {
     wherePicked: "the picked place", whereYou: "you", whereStation: "the station",
     noHistory: "No history.", noDaily: "No daily history for this station yet.", noLong: "No long-term history for this station.",
     noTypical: "Not enough data for a typical day at this station yet.", missingTypical: (names) => "Not enough data yet for " + names + ".",
-    typicalNote: (days) => "Average for each hour of the day over the last " + Math.round(days / 30.5) + " months, without the most extreme days. Colour bands are for single hours.",
+    typicalNote: "Average for each hour of the day, without the most extreme days: the last 2 months and, where available, the same season of the past 2 years. Colour bands are for single hours.",
     weekday: "weekday", free: "weekend or holiday", freeShort: "weekend", nowLast: "latest value", now: "now", usually: "usually",
     dailyNote: "Daily averages; the shaded area spans each day's lowest to highest hour. Colour bands are for hourly values, so treat them as a rough guide here.",
     longNote: (year) => "Line: monthly averages (" + (year ? "verified ČHMÚ data up to " + year + ", then live data" : "live data, not verified yet") + "); the shaded area spans the lowest to highest daily average of each month; " +
@@ -282,7 +282,7 @@ const I18N = {
     wherePicked: "vybraného místa", whereYou: "vás", whereStation: "stanice",
     noHistory: "Žádná historie.", noDaily: "Pro tuto stanici zatím nejsou denní data.", noLong: "Pro tuto stanici není dlouhodobá historie.",
     noTypical: "Pro běžný den zatím z této stanice není dost dat.", missingTypical: (names) => "Zatím není dost dat pro " + names + ".",
-    typicalNote: (days) => "Průměr pro každou hodinu dne za poslední " + Math.round(days / 30.5) + " měsíce, bez nejextrémnějších dnů. Barevná pásma platí pro jednotlivé hodiny.",
+    typicalNote: "Průměr pro každou hodinu dne bez nejextrémnějších dnů: za poslední 2 měsíce a, pokud jsou data, i za stejné roční období posledních 2 let. Barevná pásma platí pro jednotlivé hodiny.",
     weekday: "pracovní den", free: "víkend nebo svátek", freeShort: "víkend", nowLast: "poslední hodnota", now: "teď", usually: "obvykle",
     dailyNote: "Denní průměry; stínovaná oblast ukazuje rozpětí od nejnižší po nejvyšší hodinu dne. Barevná pásma platí pro hodinové hodnoty, zde jsou jen orientační.",
     longNote: (year) => "Čára: měsíční průměry (" + (year ? "do roku " + year + " ověřená data ČHMÚ, potom živá data" : "živá, zatím neověřená data") + "); stínovaná oblast ukazuje rozpětí od nejnižšího po nejvyšší denní průměr v měsíci; " +
@@ -1012,7 +1012,7 @@ async function renderCharts(st) {
   const years = kind === "longterm" ? sources.map(x => get(x.st.code)?.verifiedTo).filter(Boolean) : [];
   const verifiedTo = years.length ? Math.min(...years) : null;
   const note = { history: "", daily: t("dailyNote"), longterm: t("longNote", verifiedTo),
-    typical: kind === "typical" && out.length ? t("typicalNote", Object.values(typicalCache)[0].days) : "" }[kind];
+    typical: out.length ? t("typicalNote") : "" }[kind];
   if (kind === "typical" && out.length) {
     out.unshift(TYPICAL_KEY());
     const missing = sources.filter(x => !get(x.st.code)?.series[x.c]).map(x => NAMES[x.c]);

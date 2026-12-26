@@ -18,7 +18,9 @@ import csv
 import datetime as dt
 import http.client
 import io
+import itertools
 import json
+import lzma
 import os
 import shutil
 import sys
@@ -52,9 +54,12 @@ DAILY_SITE_DAYS = 400
 # A day needs at least this many valid hours to get a daily average.
 MIN_HOURS_PER_DAY = 18
 
-# The typical day: average of each hour over this many days, weekdays apart from weekends and holidays.
-# 31 days hold only about 9 weekend days, too few to tell a daily pattern from chance.
-TYPICAL_DAYS = 92
+# The typical day: average of each hour, weekdays apart from weekends and holidays, over the last TYPICAL_DAYS and the
+# same season (TYPICAL_HALF_SEASON days either side) of the TYPICAL_YEARS before. In a test on Prague stations this
+# predicted the coming week best; recent days alone hold too few weekends or lag behind the season.
+TYPICAL_DAYS = 61
+TYPICAL_HALF_SEASON = 46
+TYPICAL_YEARS = 2
 # An hour needs values from this many weekdays / free days to get an average.
 TYPICAL_MIN_DAYS = {"weekday": 20, "free": 10}
 
@@ -213,6 +218,62 @@ def is_free_day(day):
     return (day - easter).days in (-2, 1)
 
 
+def month_hours(month):
+    """All hours (UTC) of the month a date lies in."""
+    start = dt.datetime(month.year, month.month, 1, tzinfo=dt.timezone.utc)
+    end = (start + dt.timedelta(days=32)).replace(day=1)
+    return [start + dt.timedelta(hours=i) for i in range((end - start) // dt.timedelta(hours=1))]
+
+
+def write_hourly_month(hourly_dir, hours, data):
+    """Save one month of hourly values as {station: {comp: [value per hour]}}; data: {(code, comp): {hour: value}}."""
+    out = {}
+    for (code, comp), by_hour in sorted(data.items()):
+        out.setdefault(code, {})[comp] = [None if by_hour.get(h) is None else round(by_hour[h], 1) for h in hours]
+    os.makedirs(hourly_dir, exist_ok=True)
+    with lzma.open(os.path.join(hourly_dir, f"{hours[0]:%Y-%m}.json.xz"), "wt") as f:
+        json.dump(out, f, separators=(",", ":"))
+
+
+def update_hourly_archive(hourly_dir, values, first_hour, now):
+    """Save each finished month between first_hour and now that isn't saved yet, for the typical day of later years."""
+    month = first_hour
+    while month < now:
+        hours = month_hours(month)
+        path = os.path.join(hourly_dir, f"{hours[0]:%Y-%m}.json.xz")
+        # a few days' wait, because ČHMÚ sometimes publishes hours late
+        if hours[0] >= first_hour and hours[-1] < now - dt.timedelta(days=3) and not os.path.exists(path):
+            data = {}
+            for code, comp, hour, value in values:
+                if hours[0] <= hour <= hours[-1]:
+                    data.setdefault((code, comp), {})[hour] = value
+            # the file is written only once, so not while the downloads have big gaps
+            if len({h for by_hour in data.values() for h in by_hour}) >= 0.95 * len(hours):
+                write_hourly_month(hourly_dir, hours, data)
+        month = hours[-1] + dt.timedelta(hours=1)
+
+
+def earlier_seasons(hourly_dir, now):
+    """Yield (station code, component, hour, value) around today's date in the years before."""
+    for years in range(1, TYPICAL_YEARS + 1):
+        # centred on the coming week, as in the test
+        middle = now + dt.timedelta(days=3 - round(365.25 * years))
+        first, last = (middle + dt.timedelta(days=d) for d in (-TYPICAL_HALF_SEASON, TYPICAL_HALF_SEASON))
+        month = first.replace(day=1)
+        while month <= last:
+            path = os.path.join(hourly_dir, f"{month:%Y-%m}.json.xz")
+            hours = month_hours(month)
+            if os.path.exists(path):
+                with lzma.open(path, "rt") as f:
+                    data = json.load(f)
+                for code, comps in data.items():
+                    for comp, vals in comps.items():
+                        for hour, value in zip(hours, vals):
+                            if value is not None and first <= hour < last:
+                                yield code, comp, hour, value
+            month = (month + dt.timedelta(days=32)).replace(day=1)
+
+
 def trimmed_mean(values):
     """Average without the highest and lowest tenth, so that a single faulty or extreme hour doesn't shape the typical day."""
     cut = len(values) // 10
@@ -243,7 +304,7 @@ def write_typical_site(values, out_dir, now):
             if lines:
                 series[comp] = lines
         with open(os.path.join(out_dir, f"{code}.json"), "w") as f:
-            json.dump({"days": TYPICAL_DAYS, "free": free, "series": series}, f, separators=(",", ":"))
+            json.dump({"free": free, "series": series}, f, separators=(",", ":"))
 
 
 def update_extra_history(code, path, oldest):
@@ -469,12 +530,6 @@ def main():
     write_longterm_site(os.path.join(os.path.dirname(os.path.abspath(args.archive)), "longterm"), archive,
                         os.path.join(data_dir, "longterm"), now.astimezone(LOCAL_TZ).date())
 
-    # Drop raw files older than the window so the cache does not grow forever.
-    oldest = typical_start.strftime("%Y%m%d%H")
-    for name in os.listdir(args.raw):
-        if name.endswith(".csv") and name[:-4] < oldest:
-            os.remove(os.path.join(args.raw, name))
-
     # Merge everything into {station: {comp: {hour_index: value}}}.
     index = {h: i for i, h in enumerate(hours)}
     data = {}
@@ -487,23 +542,32 @@ def main():
         code, comp, _ = s
         data.setdefault(code, {}).setdefault(comp, {})[i] = value
 
-    typical = []
+    measured = []
     for h in fetch_hours:
         path = os.path.join(args.raw, h.strftime("%Y%m%d%H") + ".csv")
-        if h >= typical_start and os.path.exists(path):
+        if os.path.exists(path):
             with open(path, encoding="utf-8-sig") as f:
                 for reg, hour, value in parse_csv(f.read()):
                     add(reg, hour, value)
                     if reg in series:
-                        typical.append((*series[reg][:2], hour, value))
+                        measured.append((*series[reg][:2], hour, value))
+    # Drop raw files older than the window so the cache does not grow forever.
+    oldest = typical_start.strftime("%Y%m%d%H")
+    for name in os.listdir(args.raw):
+        if name.endswith(".csv") and name[:-4] < oldest:
+            os.remove(os.path.join(args.raw, name))
+
     # The "now" file sometimes has the newest hour before its own hourly file exists.
     now_body = fetch(NOW_URL)
     if now_body:
         for row in parse_csv(now_body.decode("utf-8-sig")):
             add(*row)
 
-    typical += [(code, comp, h, v) for code, comps in extra.items() for comp, by_hour in comps.items() for h, v in by_hour.items()]
-    write_typical_site(typical, os.path.join(data_dir, "typical"), now)
+    measured += [(code, comp, h, v) for code, comps in extra.items() for comp, by_hour in comps.items() for h, v in by_hour.items()]
+    hourly_dir = os.path.join(os.path.dirname(os.path.abspath(args.archive)), "hourly")
+    update_hourly_archive(hourly_dir, measured, fetch_hours[0], now)
+    recent = (v for v in measured if v[2] >= typical_start)
+    write_typical_site(itertools.chain(recent, earlier_seasons(hourly_dir, now)), os.path.join(data_dir, "typical"), now)
 
     for code, comps in extra.items():
         data[code] = {comp: {index[h]: v for h, v in by_hour.items() if h in index} for comp, by_hour in comps.items()}
