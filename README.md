@@ -57,6 +57,14 @@ then put its URL into `LIVE_URL` in `site/index.html`. With `LIVE_URL` empty the
   compare the outlooks with what was then measured.
 - Ventilation classes (1700 / 2800 / 8600 m²/s) are ČHMÚ's, valid since 2025.
 
+## Typical day
+
+- The "Typical day" button in History shows the average of each hour of the day, weekdays apart from weekends and Czech
+  public holidays, with the latest value as a dot. `scripts/build.py` computes it into `data/typical/`.
+- It uses the last 92 days, so the build keeps that many hourly files in its cache. 31 days have only about 9 weekend days,
+  and in a check on December 2026 data the pattern was then mostly noise, above all for PM.
+- Stations of other owners get it once enough days have been collected (20 weekdays or 10 free days).
+
 ## Long-term history
 
 - `archive/daily/`: daily mean/min/max per station since 2026-01-01, built from ČHMÚ's hourly files;

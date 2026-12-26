@@ -52,6 +52,12 @@ DAILY_SITE_DAYS = 400
 # A day needs at least this many valid hours to get a daily average.
 MIN_HOURS_PER_DAY = 18
 
+# The typical day: average of each hour over this many days, weekdays apart from weekends and holidays.
+# 31 days hold only about 9 weekend days, too few to tell a daily pattern from chance.
+TYPICAL_DAYS = 92
+# An hour needs values from this many weekdays / free days to get an average.
+TYPICAL_MIN_DAYS = {"weekday": 20, "free": 10}
+
 UA = "air-quality-page/1.0 (+https://github.com/MatejNikl/air-quality)"
 
 
@@ -190,6 +196,49 @@ def build_community(path):
     with open(path, "w") as f:
         json.dump({"generated": generated, "sensors": sensors}, f, separators=(",", ":"))
     print(f"community sensors: {len(sensors)}", file=sys.stderr)
+
+
+def is_free_day(day):
+    """Whether a date is a weekend or a Czech public holiday."""
+    if day.weekday() >= 5 or (day.month, day.day) in {
+            (1, 1), (5, 1), (5, 8), (7, 5), (7, 6), (9, 28), (10, 28), (11, 17), (12, 24), (12, 25), (12, 26)}:
+        return True
+    # Easter Sunday (Gregorian computus); Good Friday and Easter Monday are holidays
+    a, b, c = day.year % 19, day.year // 100, day.year % 100
+    h = (19 * a + b - b // 4 - (b - (b + 8) // 25 + 1) // 3 + 15) % 30
+    k = (32 + 2 * (b % 4) + 2 * (c // 4) - h - c % 4) % 7
+    m = (a + 11 * h + 22 * k) // 451
+    n = h + k - 7 * m + 114
+    easter = dt.date(day.year, n // 31, n % 31 + 1)
+    return (day - easter).days in (-2, 1)
+
+
+def write_typical_site(values, out_dir, now):
+    """Write data/typical/<station>.json: {comp: {"weekday": [24 averages], "free": [24 averages]}} by local hour.
+    values: iterable of (station code, component, hour datetime UTC, value)."""
+    os.makedirs(out_dir, exist_ok=True)
+    local, sums = {}, {}
+    for code, comp, hour, value in values:
+        if hour not in local:
+            t = hour.astimezone(LOCAL_TZ)
+            local[hour] = ("free" if is_free_day(t.date()) else "weekday", t.hour)
+        kind, i = local[hour]
+        acc = sums.setdefault(code, {}).setdefault(comp, {}).setdefault(kind, [[0, 0] for _ in range(24)])[i]
+        acc[0] += value
+        acc[1] += 1
+    today = now.astimezone(LOCAL_TZ).date()
+    # the page may be opened some days after the build, so it gets the coming holidays too
+    free = [d.isoformat() for d in (today + dt.timedelta(days=i) for i in range(8)) if is_free_day(d)]
+    for code, comps in sums.items():
+        series = {}
+        for comp, kinds in comps.items():
+            lines = {kind: [round(total / n, 1) if n >= TYPICAL_MIN_DAYS[kind] else None for total, n in hours]
+                     for kind, hours in kinds.items()}
+            lines = {kind: line for kind, line in lines.items() if any(v is not None for v in line)}
+            if lines:
+                series[comp] = lines
+        with open(os.path.join(out_dir, f"{code}.json"), "w") as f:
+            json.dump({"days": TYPICAL_DAYS, "free": free, "series": series}, f, separators=(",", ":"))
 
 
 def update_extra_history(code, path, oldest):
@@ -374,9 +423,13 @@ def main():
         hours.append(h)
         h += dt.timedelta(hours=1)
 
-    fetch_hours = hours
+    # The typical day needs a longer window than the charts.
+    typical_start = min(start, now - dt.timedelta(days=TYPICAL_DAYS))
+    fetch_hours = [typical_start + dt.timedelta(hours=i) for i in range((start - typical_start) // dt.timedelta(hours=1))] + hours
+    archive_start = start
     if args.archive_from:
-        h = dt.datetime.combine(dt.date.fromisoformat(args.archive_from), dt.time(), LOCAL_TZ).astimezone(dt.timezone.utc)
+        h = archive_start = dt.datetime.combine(dt.date.fromisoformat(args.archive_from), dt.time(), LOCAL_TZ).astimezone(dt.timezone.utc)
+        h = min(h, typical_start)
         fetch_hours = []
         while h <= now:
             fetch_hours.append(h)
@@ -402,17 +455,17 @@ def main():
         list(pool.map(download, todo))
     downloaded = len(todo)
 
-    extra_stations, extra = load_extra_stations(args.raw, start, {s["code"] for s in stations})
+    extra_stations, extra = load_extra_stations(args.raw, typical_start, {s["code"] for s in stations})
     stations += extra_stations
 
     # Daily averages for all complete days we have raw files for (ČHMÚ publishes ~30 min after the hour).
-    archive = update_daily_archive(args.archive, args.raw, series, extra, fetch_hours[0], now - dt.timedelta(hours=2))
+    archive = update_daily_archive(args.archive, args.raw, series, extra, archive_start, now - dt.timedelta(hours=2))
     write_daily_site(archive, os.path.join(data_dir, "daily"), now.astimezone(LOCAL_TZ).date())
     write_longterm_site(os.path.join(os.path.dirname(os.path.abspath(args.archive)), "longterm"), archive,
                         os.path.join(data_dir, "longterm"), now.astimezone(LOCAL_TZ).date())
 
     # Drop raw files older than the window so the cache does not grow forever.
-    oldest = start.strftime("%Y%m%d%H")
+    oldest = typical_start.strftime("%Y%m%d%H")
     for name in os.listdir(args.raw):
         if name.endswith(".csv") and name[:-4] < oldest:
             os.remove(os.path.join(args.raw, name))
@@ -429,17 +482,23 @@ def main():
         code, comp, _ = s
         data.setdefault(code, {}).setdefault(comp, {})[i] = value
 
-    for h in hours:
+    typical = []
+    for h in fetch_hours:
         path = os.path.join(args.raw, h.strftime("%Y%m%d%H") + ".csv")
-        if os.path.exists(path):
+        if h >= typical_start and os.path.exists(path):
             with open(path, encoding="utf-8-sig") as f:
-                for row in parse_csv(f.read()):
-                    add(*row)
+                for reg, hour, value in parse_csv(f.read()):
+                    add(reg, hour, value)
+                    if reg in series:
+                        typical.append((*series[reg][:2], hour, value))
     # The "now" file sometimes has the newest hour before its own hourly file exists.
     now_body = fetch(NOW_URL)
     if now_body:
         for row in parse_csv(now_body.decode("utf-8-sig")):
             add(*row)
+
+    typical += [(code, comp, h, v) for code, comps in extra.items() for comp, by_hour in comps.items() for h, v in by_hour.items()]
+    write_typical_site(typical, os.path.join(data_dir, "typical"), now)
 
     for code, comps in extra.items():
         data[code] = {comp: {index[h]: v for h, v in by_hour.items() if h in index} for comp, by_hour in comps.items()}

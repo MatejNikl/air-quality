@@ -140,6 +140,7 @@
         <button type="button" data-h="2208" data-i18n="r3m">3 m</button>
         <button type="button" data-h="8784" data-i18n="r1y">1 y</button>
         <button type="button" data-h="999999" data-i18n="rAll">All</button>
+        <button type="button" data-h="-1" data-i18n="rTypical">Typical day</button>
       </div>
     </div>
     <div id="charts"></div>
@@ -169,7 +170,7 @@ const I18N = {
     mapBtn: "🗺 Map", mapTitle: "Pick a place on the map",
     mapHint: "Tap anywhere to see air quality there, or tap a station dot. The colour and number of a dot show the station's latest rating, from 1 (best) to 6 (worst); grey = no current rating.",
     latestH: "Latest measurements", th24: "24 h avg",
-    otherNote: " Pollutants this station doesn't measure come from the nearest station that does, if close enough (named in blue, also under its chart).", historyH: "History", r3m: "3 m", r1y: "1 y", rAll: "All",
+    otherNote: " Pollutants this station doesn't measure come from the nearest station that does, if close enough (named in blue, also under its chart).", historyH: "History", r3m: "3 m", r1y: "1 y", rAll: "All", rTypical: "Typical day",
     communityH: "Community sensors nearby", communitySub: "· live, approximate", thSensor: "Sensor", thPmNow: "PM2.5 now", th1h: "1 h avg",
     avgAge: (m) => m < 60 ? m + " min old" : Math.round(m / 60) + " h old",
     footer: 'Hourly averages, unverified operational data, converted for this page. Source: <a href="https://opendata.chmi.cz/air_quality/">ČHMÚ open data</a>; for stations of other owners (named with the station) <a href="' + WEB_TABLE + '">ČHMÚ\'s website</a>. Both <a href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a>. For some of them, daily averages from January to mid-December 2026 come from the <a href="https://www.eea.europa.eu/en/datahub/datahubitem-view/778ef9f5-6293-4846-badd-56a29c70880d">European Environment Agency</a>. ' +
@@ -200,6 +201,9 @@ const I18N = {
       "Cheap sensors can be off by 2–3× and read high in fog; compare each with its own averages. ↑ = clearly above its 24 h average. Colours and small numbers = level from 1 (best) to 6 (worst), as above (PM2.5).",
     wherePicked: "the picked place", whereYou: "you", whereStation: "the station",
     noHistory: "No history.", noDaily: "No daily history for this station yet.", noLong: "No long-term history for this station.",
+    noTypical: "Not enough data for a typical day at this station yet.", missingTypical: (names) => "Not enough data yet for " + names + ".",
+    typicalNote: (days) => "Average for each hour of the day over the last " + Math.round(days / 30.5) + " months. Colour bands are for single hours; averages smooth out the worst ones.",
+    weekday: "weekday", free: "weekend or holiday", freeShort: "weekend", nowLast: "latest value", now: "now", usually: "usually",
     dailyNote: "Daily averages; the shaded area spans each day's lowest to highest hour. Colour bands are for hourly values, so treat them as a rough guide here.",
     longNote: (year) => "Line: monthly averages (" + (year ? "verified ČHMÚ data up to " + year + ", then live data" : "live data, not verified yet") + "); the shaded area spans the lowest to highest daily average of each month; " +
       "colour bands are the hourly index levels, so a monthly average sits lower than the hours behind it. " +
@@ -226,7 +230,7 @@ const I18N = {
     mapBtn: "🗺 Mapa", mapTitle: "Vybrat místo na mapě",
     mapHint: "Klepněte kamkoli na mapu a uvidíte kvalitu ovzduší v tom místě, nebo klepněte na tečku stanice. Barva a číslo tečky ukazují aktuální hodnocení stanice od 1 (nejlepší) do 6 (nejhorší); šedá = bez aktuálního hodnocení.",
     latestH: "Aktuální měření", th24: "Průměr 24 h",
-    otherNote: " Látky, které tato stanice neměří, se berou z nejbližší stanice, která je měří, pokud je dost blízko; její název je uveden modře (i pod grafem).", historyH: "Historie", r3m: "3 měs.", r1y: "1 rok", rAll: "Vše",
+    otherNote: " Látky, které tato stanice neměří, se berou z nejbližší stanice, která je měří, pokud je dost blízko; její název je uveden modře (i pod grafem).", historyH: "Historie", r3m: "3 měs.", r1y: "1 rok", rAll: "Vše", rTypical: "Běžný den",
     communityH: "Komunitní senzory poblíž", communitySub: "· živě, orientačně", thSensor: "Senzor", thPmNow: "PM2.5 teď", th1h: "Průměr 1 h",
     avgAge: (m) => "stáří " + (m < 60 ? m + " min" : Math.round(m / 60) + " h"),
     footer: 'Hodinové průměry, neověřená operativní data, převedená pro tuto stránku. Zdroj: <a href="https://opendata.chmi.cz/air_quality/">otevřená data ČHMÚ</a>; u stanic jiných vlastníků (uvedených u stanice) <a href="' + WEB_TABLE + '">web ČHMÚ</a>. Obojí <a href="https://creativecommons.org/licenses/by/4.0/deed.cs">CC BY 4.0</a>. U některých z nich denní průměry od ledna do poloviny prosince 2026 pocházejí od <a href="https://www.eea.europa.eu/en/datahub/datahubitem-view/778ef9f5-6293-4846-badd-56a29c70880d">Evropské agentury pro životní prostředí</a>. ' +
@@ -257,6 +261,9 @@ const I18N = {
       "Levná čidla se mohou mýlit i 2–3× a v mlze ukazují víc, proto porovnávejte každé hlavně s jeho vlastními průměry. ↑ = výrazně nad vlastním 24h průměrem. Barvy a malá čísla = stupeň od 1 (nejlepší) do 6 (nejhorší), jako výše (PM2.5).",
     wherePicked: "vybraného místa", whereYou: "vás", whereStation: "stanice",
     noHistory: "Žádná historie.", noDaily: "Pro tuto stanici zatím nejsou denní data.", noLong: "Pro tuto stanici není dlouhodobá historie.",
+    noTypical: "Pro běžný den zatím z této stanice není dost dat.", missingTypical: (names) => "Zatím není dost dat pro " + names + ".",
+    typicalNote: (days) => "Průměr pro každou hodinu dne za poslední " + Math.round(days / 30.5) + " měsíce. Barevná pásma platí pro jednotlivé hodiny; průměry ty nejhorší vyhlazují.",
+    weekday: "pracovní den", free: "víkend nebo svátek", freeShort: "víkend", nowLast: "poslední hodnota", now: "teď", usually: "obvykle",
     dailyNote: "Denní průměry; stínovaná oblast ukazuje rozpětí od nejnižší po nejvyšší hodinu dne. Barevná pásma platí pro hodinové hodnoty, zde jsou jen orientační.",
     longNote: (year) => "Čára: měsíční průměry (" + (year ? "do roku " + year + " ověřená data ČHMÚ, potom živá data" : "živá, zatím neověřená data") + "); stínovaná oblast ukazuje rozpětí od nejnižšího po nejvyšší denní průměr v měsíci; " +
       "barevná pásma platí pro hodinové hodnoty; měsíční průměr vyhlazuje špičky, takže vychází níž než nejhorší hodiny. " +
@@ -341,8 +348,10 @@ const fmtTime = new Intl.DateTimeFormat("cs-CZ", { timeZone: "Europe/Prague", ho
 const fmtDay = new Intl.DateTimeFormat("cs-CZ", { timeZone: "Europe/Prague", day: "numeric", month: "numeric" });
 const fmtFull = new Intl.DateTimeFormat("cs-CZ", { timeZone: "Europe/Prague", day: "numeric", month: "numeric", hour: "2-digit", minute: "2-digit" });
 const fmtHour = new Intl.DateTimeFormat("en-GB", { timeZone: "Europe/Prague", hour: "numeric", hourCycle: "h23" });
+const fmtISO = new Intl.DateTimeFormat("sv-SE", { timeZone: "Europe/Prague" });   // 2026-12-26
 const HOUR = 3600e3, DAY = 24 * HOUR;
 const DAILY_FROM = 744;    // ranges longer than this (hours) use daily averages
+const TYPICAL = -1;         // "Typical day": the usual value at each hour, instead of a time range
 const ALL = 999999;         // "All": monthly averages since the station started + yearly bars
 // Annual averages: legal limit (CZ/EU) and WHO 2021 guideline, for the yearly bars.
 const ANNUAL = {
@@ -360,12 +369,12 @@ let here = null;            // {lat, lon}
 let current = null;         // selected station code
 let byHand = false;         // the station was picked by hand, so a location that arrives later must not replace it
 let range = Number(localStorage.getItem("range") || 72);
-let histCache = {}, dailyCache = {}, longCache = {};   // replaced by empty ones on a refresh
+let histCache = {}, dailyCache = {}, longCache = {}, typicalCache = {};   // replaced by empty ones on a refresh
 let forecast = null;        // data/outlook.json: ČHMÚ wind and ventilation forecast + the fitted outlook model
 let sources = [];           // [{c, st, d}] which station each pollutant row (and chart) comes from
 // fetch data/<kind>/<code>.json once; hourly histories get the newest live hour appended
 async function load(kind, code) {
-  const cache = { history: histCache, daily: dailyCache, longterm: longCache }[kind];
+  const cache = { history: histCache, daily: dailyCache, longterm: longCache, typical: typicalCache }[kind];
   if (!cache[code]) {
     const d = await getJSON("data/" + kind + "/" + code + ".json");
     if (kind === "history") {
@@ -382,7 +391,7 @@ async function load(kind, code) {
 async function loadAll(kind) {
   const codes = [...new Set(sources.map(x => x.st.code))];
   await Promise.all(codes.map(code => load(kind, code).catch(() => null)));
-  const cache = { history: histCache, daily: dailyCache, longterm: longCache }[kind];
+  const cache = { history: histCache, daily: dailyCache, longterm: longCache, typical: typicalCache }[kind];
   return (code) => cache[code];
 }
 const srcNote = (x) => x.d != null ? '<div class="small src chartsrc">' + esc(x.st.name) + " · " + fmtKm(x.d) + " km" + (x.st.extra ? " · " + esc(x.st.owner) : "") + "</div>" : "";
@@ -422,7 +431,7 @@ async function loadData() {
   for (const [code, comps] of Object.entries(before)) for (const [comp, x] of Object.entries(comps)) keepNewer(code, comp, x);
   liveOk = webOk = false;
   await Promise.all([mergeLive(seriesMap), mergeLiveExtra()]);
-  histCache = {}; dailyCache = {}; longCache = {}; communityAvg = null;
+  histCache = {}; dailyCache = {}; longCache = {}; typicalCache = {}; communityAvg = null;
   hourFiles = {};
   loadedAt = Date.now();
 }
@@ -956,7 +965,7 @@ let chartReq = 0;
 async function renderCharts(st) {
   document.querySelectorAll("#ranges button").forEach(b => b.classList.toggle("on", Number(b.dataset.h) === range));
   const req = ++chartReq;
-  const kind = range >= ALL ? "longterm" : range > DAILY_FROM ? "daily" : "history";
+  const kind = range === TYPICAL ? "typical" : range >= ALL ? "longterm" : range > DAILY_FROM ? "daily" : "history";
   const get = await loadAll(kind);
   if (req !== chartReq) return;   // the station or range changed meanwhile
   const out = [];
@@ -964,6 +973,7 @@ async function renderCharts(st) {
     const c = x.c, d = get(x.st.code);
     let html = "";
     if (kind === "history" && d) html = hourlyChart(x.st, c, d);
+    else if (kind === "typical" && d?.series[c]) html = typicalSVG(c, d, rowValue(x.st, c, histCache[x.st.code]));
     else if (kind === "daily" && d) html = dailyChart(c, d);
     else if (kind === "longterm" && d?.[c] && Object.keys(d[c].m).length) html = monthlySVG(c, d[c].m) + yearlySVG(c, d[c].y);
     if (html) out.push(html + srcNote(x));
@@ -973,13 +983,19 @@ async function renderCharts(st) {
     const d = get(st.code)?.[c];
     if (!sources.some(x => x.c === c) && d && Object.keys(d.m).length) out.push(monthlySVG(c, d.m) + yearlySVG(c, d.y));
   }
-  const empty = t({ history: "noHistory", daily: "noDaily", longterm: "noLong" }[kind]);
+  const empty = t({ history: "noHistory", daily: "noDaily", longterm: "noLong", typical: "noTypical" }[kind]);
   // the last year covered by verified data at every station shown (stations without any don't count)
   const years = kind === "longterm" ? sources.map(x => get(x.st.code)?.verifiedTo).filter(Boolean) : [];
   const verifiedTo = years.length ? Math.min(...years) : null;
-  const note = { history: "", daily: t("dailyNote"), longterm: t("longNote", verifiedTo) }[kind];
+  const note = { history: "", daily: t("dailyNote"), longterm: t("longNote", verifiedTo),
+    typical: kind === "typical" && out.length ? t("typicalNote", Object.values(typicalCache)[0].days) : "" }[kind];
+  if (kind === "typical" && out.length) {
+    out.unshift(TYPICAL_KEY());
+    const missing = sources.filter(x => !get(x.st.code)?.series[x.c]).map(x => NAMES[x.c]);
+    if (missing.length) out.push('<p class="muted small">' + t("missingTypical", missing.join(", ")) + "</p>");
+  }
   $("charts").innerHTML = (out.join("") || '<p class="muted">' + empty + "</p>") + (note ? '<p class="muted small">' + note + "</p>" : "");
-  $("charts").querySelectorAll("svg").forEach(attachHover);
+  $("charts").querySelectorAll("svg[data-tips]").forEach(attachHover);
 }
 
 function hourlyChart(st, c, h) {
@@ -1002,6 +1018,46 @@ function dailyChart(c, d) {
   if (!rows.some(Boolean)) return "";
   return chartSVG(c, rows.map(r => r && r[0]), Date.parse(d.start + "T00:00:00Z") + from * DAY, {
     step: DAY, lo: rows.map(r => r && r[1]), hi: rows.map(r => r && r[2]) });
+}
+
+// ---- typical day: average of each hour, weekdays apart from weekends and holidays, with the latest value as a dot ----
+const TYPICAL_LINES = {
+  weekday: 'stroke="var(--accent)" stroke-width="2"',
+  free: 'stroke="var(--text)" stroke-width="1.6" stroke-dasharray="5 3"',   // dashed, so it doesn't rely on colour
+};
+const NOW_DOT = 'fill="var(--text)" stroke="var(--card)" stroke-width="2"';
+const TYPICAL_KEY = () => '<div class="row small" style="gap:2px 14px;margin-top:8px">' +
+  Object.entries(TYPICAL_LINES).map(([k, style]) => `<span><svg width="24" height="8" aria-hidden="true"><path d="M0 4H24" ${style}/></svg> ${t(k)}</span>`).join("") +
+  `<span><svg width="12" height="12" style="vertical-align:-2px" aria-hidden="true"><circle cx="6" cy="6" r="5" ${NOW_DOT}/></svg> ${t("nowLast")}</span></div>`;
+
+function typicalSVG(c, d, l) {
+  const lines = d.series[c];
+  const now = l && isFresh(l.t) ? { v: l.v, h: Number(fmtHour.format(new Date(l.t))) } : null;
+  const W = chartWidth(), H = 140, L = 30, R = KEY, T = 8, B = 18, n = 24;
+  const max = niceMax(Math.max(1, (now?.v ?? 0) * 1.05, ...Object.values(lines).flat().filter(v => v != null)));
+  const xb = (i) => L + (i / n) * (W - L - R), x = (i) => xb(i + 0.5);
+  const y = (v) => T + (1 - v / max) * (H - T - B);
+  let g = bandsSVG(c, max, y, L, W, R) + gridY(max, y, L, W, R);
+  for (let i = 0; i < n; i += 3) {
+    const xx = xb(i).toFixed(1);
+    g += `<line x1="${xx}" x2="${xx}" y1="${T}" y2="${H - B}" stroke="var(--grid)"/><text x="${xx}" y="${H - 6}" text-anchor="${i ? "middle" : "start"}">${i}:00</text>`;
+  }
+  for (const [k, style] of Object.entries(TYPICAL_LINES)) {
+    // an hour without an average (the analyser's daily calibration) is simply passed over
+    const pts = range0(n).filter(i => lines[k]?.[i] != null).map(i => x(i).toFixed(1) + " " + y(lines[k][i]).toFixed(1));
+    if (pts.length) g += `<path d="M${pts.join("L")}" fill="none" ${style} stroke-linejoin="round"/>`;
+  }
+  let head = "";
+  if (now) {
+    g += `<circle cx="${x(now.h).toFixed(1)}" cy="${y(now.v).toFixed(1)}" r="5" ${NOW_DOT}/>`;
+    const day = fmtISO.format(new Date(l.t));
+    const usual = lines[d.free.includes(day) || [0, 6].includes(new Date(day).getUTCDay()) ? "free" : "weekday"]?.[now.h];
+    head = t("now") + " " + num(now.v) + (usual != null ? ", " + t("usually") + " " + num(usual) : "");
+  }
+  const tips = range0(n).map(i => `${i}–${i + 1} h: ` + Object.keys(TYPICAL_LINES).filter(k => lines[k]).map(k => t(k === "free" ? "freeShort" : k) + " " + num(lines[k][i])).join(", "));
+  return `<div class="chart" id="chart-${c}"><h3>${NAMES[c]} <span class="fit" data-readout>${head}</span></h3>` +
+    `<svg data-kind="t" viewBox="0 0 ${W} ${H}" data-n="${n}" data-l="${L}" data-r="${R}" data-w="${W}" data-tips='${esc(JSON.stringify(tips))}' data-keys='${JSON.stringify(range0(n))}'>${g}` +
+    `<line data-cursor x1="0" x2="0" y1="${T}" y2="${H - B}" stroke="var(--muted)" visibility="hidden"/></svg></div>`;
 }
 
 function monthlySVG(c, m) {
