@@ -213,26 +213,31 @@ def is_free_day(day):
     return (day - easter).days in (-2, 1)
 
 
+def trimmed_mean(values):
+    """Average without the highest and lowest tenth, so that a single faulty or extreme hour doesn't shape the typical day."""
+    cut = len(values) // 10
+    kept = sorted(values)[cut:len(values) - cut]
+    return round(sum(kept) / len(kept), 1)
+
+
 def write_typical_site(values, out_dir, now):
     """Write data/typical/<station>.json: {comp: {"weekday": [24 averages], "free": [24 averages]}} by local hour.
     values: iterable of (station code, component, hour datetime UTC, value)."""
     os.makedirs(out_dir, exist_ok=True)
-    local, sums = {}, {}
+    local, found = {}, {}
     for code, comp, hour, value in values:
         if hour not in local:
             t = hour.astimezone(LOCAL_TZ)
             local[hour] = ("free" if is_free_day(t.date()) else "weekday", t.hour)
         kind, i = local[hour]
-        acc = sums.setdefault(code, {}).setdefault(comp, {}).setdefault(kind, [[0, 0] for _ in range(24)])[i]
-        acc[0] += value
-        acc[1] += 1
+        found.setdefault(code, {}).setdefault(comp, {}).setdefault(kind, [[] for _ in range(24)])[i].append(value)
     today = now.astimezone(LOCAL_TZ).date()
     # the page may be opened some days after the build, so it gets the coming holidays too
     free = [d.isoformat() for d in (today + dt.timedelta(days=i) for i in range(8)) if is_free_day(d)]
-    for code, comps in sums.items():
+    for code, comps in found.items():
         series = {}
         for comp, kinds in comps.items():
-            lines = {kind: [round(total / n, 1) if n >= TYPICAL_MIN_DAYS[kind] else None for total, n in hours]
+            lines = {kind: [trimmed_mean(v) if len(v) >= TYPICAL_MIN_DAYS[kind] else None for v in hours]
                      for kind, hours in kinds.items()}
             lines = {kind: line for kind, line in lines.items() if any(v is not None for v in line)}
             if lines:
