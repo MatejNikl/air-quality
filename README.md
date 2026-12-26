@@ -20,6 +20,7 @@ Live page: https://matejnikl.github.io/air-quality/
   website's charts, which holds the last 48 hours, and keeps the history from 2026-12-23 on. The feed is undocumented: if it
   changes, only these stations drop out. It labels hours by their end, the open data by their start.
 - The page (`site/index.html`, no dependencies) uses your phone's location to pick the nearest station.
+  Places saved with ☆ (and the last location) are kept only in the browser on that device.
 
 ## Run locally
 
