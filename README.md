@@ -62,8 +62,8 @@ then put its URL into `LIVE_URL` in `site/index.html`. With `LIVE_URL` empty the
 - `archive/daily/`: daily mean/min/max per station since 2026-01-01, built from ČHMÚ's hourly files;
   the hourly workflow commits each finished day.
 - `archive/longterm/`: verified monthly and yearly averages since each station started (as far back as 1969),
-  imported once from ČHMÚ's `historical/OpenISKO_1969_2025.zip` with `scripts/import_isko.py`.
-  Re-run the import when ČHMÚ publishes the next year's verified archive.
+  imported from ČHMÚ's `historical/OpenISKO_1969_<year>.zip` with `scripts/import_isko.py`.
+  `.github/workflows/verified.yml` checks monthly for a newer one and imports it.
 - For the stations of other owners, `scripts/import_extra.py` imported on 2026-12-26:
   - into `archive/longterm/`: averages from ČHMÚ's tabular yearbooks (`products/yearbooks/tab_yearbook_YYYY.zip`), 2003–2025.
     Jablunkov and Ostrava Jih aren't in them. No exceedance counts for NO₂ and O₃, which would need hourly values.

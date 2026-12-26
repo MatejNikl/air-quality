@@ -318,6 +318,7 @@ def write_longterm_site(longterm_dir, archive, out_dir, today):
         if os.path.exists(path):
             with open(path) as f:
                 data = json.load(f)
+        verified = max((int(y) for d in data.values() for y in d["y"]), default=None)
         for comp, days in archive.get(code, {}).items():
             d = data.setdefault(comp, {"m": {}, "y": {}})
             by_month, by_year = {}, {}
@@ -335,6 +336,8 @@ def write_longterm_site(longterm_dir, archive, out_dir, today):
                 d["y"][year] = [round(sum(v) / len(v), 1) if len(v) >= 30 else None, exc] + ([1] if partial else [])
             d["m"] = dict(sorted(d["m"].items()))
             d["y"] = dict(sorted(d["y"].items()))
+        if verified:
+            data["verifiedTo"] = verified   # for the note under the charts
         with open(os.path.join(out_dir, f"{code}.json"), "w") as f:
             json.dump(data, f, separators=(",", ":"))
 

@@ -78,6 +78,7 @@
   .chart h3 { font-size: .9rem; margin: 0 0 2px; display: flex; justify-content: space-between; gap: 8px; white-space: nowrap; }
   .chart h3 span { font-weight: 400; color: var(--muted); font-variant-numeric: tabular-nums;
                    min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+  .chart h3 .fit { font-size: .82rem; letter-spacing: -.01em; }
   .chart svg { width: 100%; height: auto; display: block; touch-action: pan-y; }
   .chart svg text { fill: var(--muted); font-size: 11px; }
   .chart svg text.lv { fill: var(--c); font-size: 10px; font-weight: 700; }
@@ -167,8 +168,8 @@ const I18N = {
     title: "Air quality near me", loading: "Loading…", me: "📍 Me", meTitle: "Use my location",
     mapBtn: "🗺 Map", mapTitle: "Pick a place on the map",
     mapHint: "Tap anywhere to see air quality there, or tap a station dot. The colour and number of a dot show the station's latest rating, from 1 (best) to 6 (worst); grey = no current rating.",
-    latestH: "Latest measurements", thPollutant: "Pollutant", thLastHour: "Last hour", th24: "24 h avg", thRating: "Rating",
-    thTrend: "24 h", otherNote: " Pollutants this station doesn't measure come from the nearest station that does, if close enough (named in blue, also under its chart).", historyH: "History", r3m: "3 m", r1y: "1 y", rAll: "All",
+    latestH: "Latest measurements", th24: "24 h avg",
+    otherNote: " Pollutants this station doesn't measure come from the nearest station that does, if close enough (named in blue, also under its chart).", historyH: "History", r3m: "3 m", r1y: "1 y", rAll: "All",
     communityH: "Community sensors nearby", communitySub: "· live, approximate", thSensor: "Sensor", thPmNow: "PM2.5 now", th1h: "1 h avg",
     avgAge: (m) => m < 60 ? m + " min old" : Math.round(m / 60) + " h old",
     footer: 'Hourly averages, unverified operational data, converted for this page. Source: <a href="https://opendata.chmi.cz/air_quality/">ČHMÚ open data</a>; for stations of other owners (named with the station) <a href="' + WEB_TABLE + '">ČHMÚ\'s website</a>. Both <a href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a>. For some of them, daily averages from January to mid-December 2026 come from the <a href="https://www.eea.europa.eu/en/datahub/datahubitem-view/778ef9f5-6293-4846-badd-56a29c70880d">European Environment Agency</a>. ' +
@@ -188,7 +189,7 @@ const I18N = {
     noLoc: (m) => " Location unavailable (" + m + "), pick a station from the list.",
     noRecent: " (no recent data)", dataFrom: (d) => " (data from " + d + ")", owner: "Owner", viaWeb: "values from ČHMÚ's website",
     extraLate: " This station's newest values aren't available live right now; they come with the page's updates, every few hours.", fromYou: (d) => d + " km from you",
-    limit: "limit", avg3: "3 h avg*", notRated: "not rated", noData: "No data",
+    limit: "limit", avg3: "3 h avg*", noData: "No data",
     lastHourNote: (h) => "Last hour = average over " + h + ". Values in µg/m³. Levels: European Air Quality Index (EEA); colours adjusted to suit colour-blind people too.",
     levelNote: "The numbers 1 (best) to 6 (worst) mark the same levels on the map, in the charts and at the community sensors.",
     noRecentStation: "No recent data from this station.",
@@ -200,7 +201,7 @@ const I18N = {
     wherePicked: "the picked place", whereYou: "you", whereStation: "the station",
     noHistory: "No history.", noDaily: "No daily history for this station yet.", noLong: "No long-term history for this station.",
     dailyNote: "Daily averages; the shaded area spans each day's lowest to highest hour. Colour bands are for hourly values, so treat them as a rough guide here.",
-    longNote: "Line: monthly averages (verified ČHMÚ data up to last year, then this station's live data); the shaded area spans the lowest to highest daily average of each month; " +
+    longNote: (year) => "Line: monthly averages (" + (year ? "verified ČHMÚ data up to " + year + ", then live data" : "live data, not verified yet") + "); the shaded area spans the lowest to highest daily average of each month; " +
       "colour bands are the hourly index levels, so a monthly average sits lower than the hours behind it. " +
       "Bars: yearly averages; red = above the legal annual limit (red dashed line), amber = above the WHO guideline (amber dashed line), green = below both. " +
       "Tapping a bar also shows how often the short-term limit was exceeded that year (PM10: 35 days a year allowed). The current year is still in progress.",
@@ -224,8 +225,8 @@ const I18N = {
     title: "Kvalita ovzduší v okolí", loading: "Načítám…", me: "📍 Moje poloha", meTitle: "Použít mou polohu",
     mapBtn: "🗺 Mapa", mapTitle: "Vybrat místo na mapě",
     mapHint: "Klepněte kamkoli na mapu a uvidíte kvalitu ovzduší v tom místě, nebo klepněte na tečku stanice. Barva a číslo tečky ukazují aktuální hodnocení stanice od 1 (nejlepší) do 6 (nejhorší); šedá = bez aktuálního hodnocení.",
-    latestH: "Aktuální měření", thPollutant: "Látka", thLastHour: "Poslední hodina", th24: "Průměr 24 h", thRating: "Hodnocení",
-    thTrend: "24 h", otherNote: " Látky, které tato stanice neměří, se berou z nejbližší stanice, která je měří, pokud je dost blízko; její název je uveden modře (i pod grafem).", historyH: "Historie", r3m: "3 měs.", r1y: "1 rok", rAll: "Vše",
+    latestH: "Aktuální měření", th24: "Průměr 24 h",
+    otherNote: " Látky, které tato stanice neměří, se berou z nejbližší stanice, která je měří, pokud je dost blízko; její název je uveden modře (i pod grafem).", historyH: "Historie", r3m: "3 měs.", r1y: "1 rok", rAll: "Vše",
     communityH: "Komunitní senzory poblíž", communitySub: "· živě, orientačně", thSensor: "Senzor", thPmNow: "PM2.5 teď", th1h: "Průměr 1 h",
     avgAge: (m) => "stáří " + (m < 60 ? m + " min" : Math.round(m / 60) + " h"),
     footer: 'Hodinové průměry, neověřená operativní data, převedená pro tuto stránku. Zdroj: <a href="https://opendata.chmi.cz/air_quality/">otevřená data ČHMÚ</a>; u stanic jiných vlastníků (uvedených u stanice) <a href="' + WEB_TABLE + '">web ČHMÚ</a>. Obojí <a href="https://creativecommons.org/licenses/by/4.0/deed.cs">CC BY 4.0</a>. U některých z nich denní průměry od ledna do poloviny prosince 2026 pocházejí od <a href="https://www.eea.europa.eu/en/datahub/datahubitem-view/778ef9f5-6293-4846-badd-56a29c70880d">Evropské agentury pro životní prostředí</a>. ' +
@@ -245,7 +246,7 @@ const I18N = {
     noLoc: (m) => " Poloha není dostupná (" + m + "), vyberte stanici ze seznamu.",
     noRecent: " (žádná čerstvá data)", dataFrom: (d) => " (data z " + d + ")", owner: "Vlastník", viaWeb: "hodnoty z webu ČHMÚ",
     extraLate: " Nejnovější hodnoty této stanice teď nejsou dostupné živě; přibývají s aktualizacemi stránky jednou za několik hodin.", fromYou: (d) => d + " km od vás",
-    limit: "limit", avg3: "průměr 3 h*", notRated: "bez hodnocení", noData: "Žádná data",
+    limit: "limit", avg3: "průměr 3 h*", noData: "Žádná data",
     lastHourNote: (h) => "Poslední hodina = průměr za " + h + ". Hodnoty v µg/m³. Stupně: Evropský index kvality ovzduší (EEA); barvy jsou upravené tak, aby je rozlišili i barvoslepí.",
     levelNote: "Čísla 1 (nejlepší) až 6 (nejhorší) označují stejné stupně na mapě, v grafech a u komunitních senzorů.",
     noRecentStation: "Tato stanice nemá čerstvá data.",
@@ -257,7 +258,7 @@ const I18N = {
     wherePicked: "vybraného místa", whereYou: "vás", whereStation: "stanice",
     noHistory: "Žádná historie.", noDaily: "Pro tuto stanici zatím nejsou denní data.", noLong: "Pro tuto stanici není dlouhodobá historie.",
     dailyNote: "Denní průměry; stínovaná oblast ukazuje rozpětí od nejnižší po nejvyšší hodinu dne. Barevná pásma platí pro hodinové hodnoty, zde jsou jen orientační.",
-    longNote: "Čára: měsíční průměry (ověřená data ČHMÚ do loňského roku, letos živá data stanice); stínovaná oblast ukazuje rozpětí od nejnižšího po nejvyšší denní průměr v měsíci; " +
+    longNote: (year) => "Čára: měsíční průměry (" + (year ? "do roku " + year + " ověřená data ČHMÚ, potom živá data" : "živá, zatím neověřená data") + "); stínovaná oblast ukazuje rozpětí od nejnižšího po nejvyšší denní průměr v měsíci; " +
       "barevná pásma platí pro hodinové hodnoty; měsíční průměr vyhlazuje špičky, takže vychází níž než nejhorší hodiny. " +
       "Sloupce: roční průměry; červená = nad zákonným ročním limitem (červená čárkovaná čára), tmavě žlutá = nad doporučením WHO (tmavě žlutá čárkovaná čára), zelená = pod oběma. " +
       "Klepnutím na sloupec uvidíte i počet překročení krátkodobého limitu v daném roce (PM10: povoleno 35 dní ročně). Letošní rok ještě neskončil.",
@@ -277,6 +278,9 @@ const I18N = {
     raw: "nevyhlazeně", smoothed: "průměr 3 h, nevyhlazená data šedě", last: "poslední", noDataShort: "žádná data", mapErr: "Mapu se nepodařilo načíst.",
   },
 };
+// ČHMÚ gives the station types in Czech
+const TYPE_EN = { "městská": "urban", "předměstská": "suburban", "venkovská": "rural", "pozaďová": "background", "dopravní": "traffic", "průmyslová": "industrial" };
+const stationType = (st) => LANG === "cs" ? st.type : st.type.split(" ").map(w => TYPE_EN[w] || w).join(" ");
 const langPref = () => localStorage.getItem("lang") || "auto";
 const detectLang = () => ((navigator.languages || [navigator.language]).some(l => /^(cs|sk)\b/i.test(l)) ? "cs" : "en");
 let LANG = langPref() === "auto" ? detectLang() : langPref();
@@ -348,16 +352,15 @@ const ANNUAL = {
   SO2:   { exc: true },
   O3:    { exc: true },
 };
-const longCache = {};
 const fmtMonth = new Intl.DateTimeFormat("cs-CZ", { timeZone: "UTC", day: "numeric", month: "numeric" });
 const fmtDate = new Intl.DateTimeFormat("cs-CZ", { timeZone: "UTC", day: "numeric", month: "numeric", year: "numeric" });
-const dailyCache = {};
 
 let stations = [], latest = {}, seriesMap = {}, liveOk = false, webOk = false;
 let here = null;            // {lat, lon}
 let current = null;         // selected station code
+let byHand = false;         // the station was picked by hand, so a location that arrives later must not replace it
 let range = Number(localStorage.getItem("range") || 72);
-const histCache = {};
+let histCache = {}, dailyCache = {}, longCache = {};   // replaced by empty ones on a refresh
 let forecast = null;        // data/outlook.json: ČHMÚ wind and ventilation forecast + the fitted outlook model
 let sources = [];           // [{c, st, d}] which station each pollutant row (and chart) comes from
 // fetch data/<kind>/<code>.json once; hourly histories get the newest live hour appended
@@ -394,7 +397,7 @@ const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (ch) => ({ "&": "&amp;", 
 const num = (v) => v == null ? "–" : (v >= 100 ? String(Math.round(v)) : LANG === "cs" ? v.toFixed(1).replace(".", ",") : v.toFixed(1));
 const fmtKm = (d) => LANG === "cs" ? d.toFixed(1).replace(".", ",") : d.toFixed(1);
 // startTime marks the beginning of the averaged hour; show the hour it covers.
-const hourLabel = (t) => { const s = new Date(t); return fmtTime.format(s) + "–" + fmtTime.format(new Date(+s + HOUR)); };
+const hourLabel = (t, hours = 1) => { const s = new Date(t); return fmtTime.format(s) + "–" + fmtTime.format(new Date(+s + hours * HOUR)); };
 const isFresh = (t) => Date.now() - (Date.parse(t) + HOUR) < (STALE_HOURS + 1) * HOUR;
 // newest hour published for any station (a station may be missing from the newest file)
 const newestHour = () => Math.max(...Object.values(latest).flatMap(o => Object.values(o).map(x => Date.parse(x.t))));
@@ -408,24 +411,57 @@ async function getJSON(url) {
   return r.json();
 }
 
+// Load the last build's data and the newest live hour, and forget the histories loaded before.
+async function loadData() {
+  const [s, l, f] = await Promise.all([getJSON("data/stations.json"), getJSON("data/latest.json"),
+    getJSON("data/outlook.json").catch(() => null)]);   // the page works without the outlook
+  const before = latest;
+  forecast = f;
+  stations = s.stations; latest = l.latest; seriesMap = s.series || {};
+  // on a refresh, the live values shown so far may be newer than the build
+  for (const [code, comps] of Object.entries(before)) for (const [comp, x] of Object.entries(comps)) keepNewer(code, comp, x);
+  liveOk = webOk = false;
+  await Promise.all([mergeLive(seriesMap), mergeLiveExtra()]);
+  histCache = {}; dailyCache = {}; longCache = {}; communityAvg = null;
+  hourFiles = {};
+  loadedAt = Date.now();
+}
+
+// A page left open (or in the background) gets new data once what it shows is this old.
+const REFRESH_AFTER = 10 * 60e3;
+let loadedAt = 0, loading = false;
+async function refreshIfOld() {
+  if (document.hidden || loading || Date.now() - loadedAt < REFRESH_AFTER) return;
+  if (!stations.length) return init();   // the first load failed
+  loading = true;
+  try { await loadData(); } catch (e) { liveOk = false; }   // offline: try again later, meanwhile show what has become old
+  loading = false;
+  fillSelect();
+  select(byHand || !here ? current : nearest().code);
+  updateStatus();
+  if (here && !byHand) locate();   // the person may have moved since
+}
+
 async function init() {
+  loading = true;
   applyStatic();
   try {
-    const [s, l, f] = await Promise.all([getJSON("data/stations.json"), getJSON("data/latest.json"),
-      getJSON("data/outlook.json").catch(() => null)]);   // the page works without the outlook
-    forecast = f;
-    stations = s.stations; latest = l.latest; seriesMap = s.series || {};
-    await Promise.all([mergeLive(seriesMap), mergeLiveExtra()]);
+    await loadData();
   } catch (e) {
     $("status").innerHTML = '<span class="err">' + esc(t("loadErr", e.message)) + "</span>";
     return;
-  }
+  } finally { loading = false; }
   const saved = JSON.parse(localStorage.getItem("here") || "null");
   if (saved) here = saved;
   fillSelect();
   select(here ? nearest().code : (localStorage.getItem("station") || "AREP"));
   updateStatus();
   locate();
+}
+
+function keepNewer(code, comp, x) {
+  const cur = latest[code]?.[comp];
+  if (!cur || cur.t < x.t) (latest[code] ||= {})[comp] = x;
 }
 
 // Pull the newest hour straight from ČHMÚ (through the Worker); it may be newer than our last build.
@@ -435,8 +471,7 @@ async function mergeLive(series) {
     const r = await fetch(LIVE_URL, { cache: "no-cache", signal: AbortSignal.timeout(4000) });
     if (!r.ok) return;
     for (const { code, comp, v, ts } of parseHourly(await r.text(), series)) {
-      const cur = latest[code]?.[comp];
-      if (!cur || cur.t < ts) (latest[code] ||= {})[comp] = { v, t: ts };
+      keepNewer(code, comp, { v, t: ts });
     }
     liveOk = true;
   } catch (e) { /* the hourly build still works without it */ }
@@ -455,8 +490,7 @@ async function mergeLiveExtra() {
       const ts = webHour(row.datetime);
       for (const [comp, col] of Object.entries({ PM10: "pm10_1h", PM2_5: "pm25_1h", NO2: "no2_1h", O3: "o3_1h", SO2: "so2_1h" })) {
         const m = /^\[#1#\]([\d,]+)$/.exec(row[col + "#sort"]);   // "[#1#]19,9"; other prefixes mean no value
-        const cur = latest[row.station_code]?.[comp];
-        if (m && (!cur || cur.t < ts)) (latest[row.station_code] ||= {})[comp] = { v: parseFloat(m[1].replace(",", ".")), t: ts };
+        if (m) keepNewer(row.station_code, comp, { v: parseFloat(m[1].replace(",", ".")), t: ts });
       }
     }
     webOk = true;
@@ -476,7 +510,7 @@ function parseHourly(text, series) {
 
 // If the hourly GitHub build ran late, fetch the hours between its end and the newest live hour
 // straight from ČHMÚ (through the Worker), so the charts have no artificial gaps.
-const hourFiles = {};
+let hourFiles = {};
 function fetchHour(ms) {
   const key = new Date(ms).toISOString().slice(0, 13).replace(/[-T]/g, "");
   return hourFiles[key] ||= fetch(LIVE_URL.replace(/\/now$/, "/hour/") + key, { signal: AbortSignal.timeout(6000) })
@@ -578,11 +612,13 @@ function locate() {
   $("locate").disabled = true;
   navigator.geolocation.getCurrentPosition((p) => {
     $("locate").disabled = false;
-    here = { lat: p.coords.latitude, lon: p.coords.longitude };
+    const pos = { lat: p.coords.latitude, lon: p.coords.longitude };
+    localStorage.setItem("here", JSON.stringify({ ...pos, saved: true }));
+    if (here?.picked && byHand) return;   // a place was picked on the map meanwhile
+    here = pos;
     if (pickMarker) { pickMarker.remove(); pickMarker = null; }
-    localStorage.setItem("here", JSON.stringify({ ...here, saved: true }));
     fillSelect();
-    select(nearest().code);
+    select(byHand ? current : nearest().code);
     updateStatus();
   }, (err) => {
     $("locate").disabled = false;
@@ -592,16 +628,20 @@ function locate() {
   }, { enableHighAccuracy: false, timeout: 15000, maximumAge: 5 * 60e3 });
 }
 
+let shown = null;   // station whose values are on the page; they stay there while newer ones load
 async function select(code) {
   const st = stations.find(s => s.code === code) || stations[0];
   current = st.code;
   localStorage.setItem("station", current);
   $("station").value = current;
-  $("stationInfo").innerHTML = esc([st.region, st.type, st.alt, here ? t("fromYou", fmtKm(km(here, st))) : null]
+  $("stationInfo").innerHTML = esc([st.region, stationType(st), st.alt, here ? t("fromYou", fmtKm(km(here, st))) : null]
     .filter(Boolean).join(" · ")) + (st.extra ? `<br>${t("owner")}: ${esc(st.owner)} · <a href="${WEB_TABLE}">${t("viaWeb")}</a>` : "");
   renderCommunity(here || st);
   if (map && !$("mapBox").hidden) drawStations();
-  $("latestBody").innerHTML = '<tr><td colspan="3" class="muted">' + t("loading") + "</td></tr>";
+  if (st.code !== shown) {
+    $("latestBody").innerHTML = '<tr><td colspan="3" class="muted">' + t("loading") + "</td></tr>";
+    shown = null;
+  }
   sources = rowSources(st);
   try { await load("history", st.code); } catch (e) {
     $("latestBody").innerHTML = '<tr><td colspan="3" class="err">' + esc(e.message) + "</td></tr>";
@@ -610,6 +650,7 @@ async function select(code) {
   if (current !== st.code) return;
   renderLatest(st);
   renderCharts(st);
+  shown = st.code;
 }
 
 // Noisy hourly PM series (flagged by the build) are shown as a trailing 3-hour average.
@@ -826,8 +867,8 @@ function renderVent(wx, start, nowI) {
     if (hr % 12 === 0) g += `<line x1="${xx.toFixed(1)}" x2="${xx.toFixed(1)}" y1="${T}" y2="${H - 16}" stroke="var(--line)"/>` +
       `<text x="${xx.toFixed(1)}" y="${H - 5}" text-anchor="${i ? "middle" : "start"}">${hr ? hr + ":00" : fmtDay.format(new Date(b.ts))}</text>`;
   });
-  const tips = blocks.map(b => `${fmtDay.format(new Date(b.ts))} ${fmtTime.format(new Date(b.ts))}–${fmtTime.format(new Date(b.ts + STEP * HOUR))}: ${b.vent == null ? "–" : t("vent" + ventClass(b.vent))}, ${num(b.wind)} m/s`);
-  $("vent").innerHTML = `<div class="chart" style="margin:0"><h3><span data-readout>${esc(tips[0])}</span></h3>` +
+  const tips = blocks.map(b => `${fmtDay.format(new Date(b.ts))} ${hourLabel(b.ts, STEP)}: ${b.vent == null ? "–" : t("vent" + ventClass(b.vent))}, ${num(b.wind)} m/s`);
+  $("vent").innerHTML = `<div class="chart" style="margin:0"><h3><span class="fit" data-readout>${esc(tips[0])}</span></h3>` +
     `<svg data-kind="f" viewBox="0 0 ${W} ${H}" data-n="${blocks.length}" data-l="${L}" data-r="${R}" data-w="${W}" data-tips='${esc(JSON.stringify(tips))}'>${g}` +
     `<line data-cursor x1="0" x2="0" y1="${T}" y2="${base}" stroke="var(--text)" visibility="hidden"/></svg></div>`;
   $("vent").querySelectorAll("svg").forEach(attachHover);
@@ -843,12 +884,14 @@ const COMMUNITY_KM = 3;
 
 async function renderCommunity(pos) {
   const req = ++communityReq;
+  const key = pos.lat.toFixed(4) + "," + pos.lon.toFixed(4);
   $("communityCard").hidden = false;
-  $("communityBody").innerHTML = '<tr><td colspan="3" class="muted">' + t("loading") + "</td></tr>";
-  $("communityNote").textContent = $("communityAge").textContent = "";
+  if (communityLive.key !== key) {   // on a refresh, the earlier values stay until the new ones arrive
+    $("communityBody").innerHTML = '<tr><td colspan="3" class="muted">' + t("loading") + "</td></tr>";
+    $("communityNote").textContent = $("communityAge").textContent = "";
+  }
   let live;
   try {
-    const key = pos.lat.toFixed(4) + "," + pos.lon.toFixed(4);
     const fresh = communityLive.key === key && Date.now() - communityLive.at < 120e3;
     const [l, a] = await Promise.all([
       fresh ? communityLive.data : getJSON(`https://data.sensor.community/airrohr/v1/filter/area=${key},${COMMUNITY_KM}`),
@@ -931,7 +974,10 @@ async function renderCharts(st) {
     if (!sources.some(x => x.c === c) && d && Object.keys(d.m).length) out.push(monthlySVG(c, d.m) + yearlySVG(c, d.y));
   }
   const empty = t({ history: "noHistory", daily: "noDaily", longterm: "noLong" }[kind]);
-  const note = { history: "", daily: t("dailyNote"), longterm: t("longNote") }[kind];
+  // the last year covered by verified data at every station shown (stations without any don't count)
+  const years = kind === "longterm" ? sources.map(x => get(x.st.code)?.verifiedTo).filter(Boolean) : [];
+  const verifiedTo = years.length ? Math.min(...years) : null;
+  const note = { history: "", daily: t("dailyNote"), longterm: t("longNote", verifiedTo) }[kind];
   $("charts").innerHTML = (out.join("") || '<p class="muted">' + empty + "</p>") + (note ? '<p class="muted small">' + note + "</p>" : "");
   $("charts").querySelectorAll("svg").forEach(attachHover);
 }
@@ -1001,14 +1047,17 @@ function yearlySVG(c, yv) {
   const max = niceMax(Math.max(...vals, a.limit || 0, 1));
   const n = years.length, bw = (W - L - R) / n;
   const y = (v) => T + (1 - v / max) * (H - T - B);
-  let g = gridY(max, y, L, W, R, 2);
+  let g = gridY(max, y, L, W, R, 2), labelX = -Infinity;
   years.forEach((k, i) => {
     const v = vals[i];
     const col = a.limit && v > a.limit ? LEVELS[3].bg : a.who && v > a.who ? LEVELS[2].bg : a.who ? LEVELS[1].bg : "var(--accent)";
     const partial = yv[k][2] ? ' opacity="0.45"' : "";
     g += `<rect x="${(L + i * bw + bw * 0.12).toFixed(1)}" width="${(bw * 0.76).toFixed(1)}" y="${y(v).toFixed(1)}" height="${(y(0) - y(v)).toFixed(1)}" fill="${col}"${partial}/>`;
     const every = n > 30 ? 10 : n > 12 ? 5 : n > 6 ? 2 : 1;
-    if (Number(k) % every === 0 || n <= 6) g += `<text x="${(L + (i + 0.5) * bw).toFixed(1)}" y="${H - 4}" text-anchor="middle">${k}</text>`;
+    const xx = L + (i + 0.5) * bw;
+    if ((Number(k) % every && n > 6) || xx - labelX < 30) return;   // years can be missing, so labels could collide
+    labelX = xx;
+    g += `<text x="${xx.toFixed(1)}" y="${H - 4}" text-anchor="middle">${k}</text>`;
   });
   if (a.limit) g += `<line x1="${L}" x2="${W - R}" y1="${y(a.limit)}" y2="${y(a.limit)}" stroke="${LEVELS[3].bg}" stroke-dasharray="4 3"/>`;
   if (a.who && a.who < max) g += `<line x1="${L}" x2="${W - R}" y1="${y(a.who)}" y2="${y(a.who)}" stroke="#8a6400" stroke-dasharray="2 3"/>`;
@@ -1038,6 +1087,7 @@ function rangeSVG(lo, hi, x, y) {
 // Faint colour bands of the European Air Quality Index behind a line chart. If the right margin has room (KEY),
 // it shows the same bands in full colour with the level number (left out where the band is too thin for it).
 const KEY = 14;
+const LABEL_W = 38;   // room a date label like "22. 12." needs
 function bandsSVG(c, max, y, L, W, R) {
   let out = "", lo = 0;
   (BANDS[c] || []).concat(BANDS[c] ? [Infinity] : []).forEach((hi, i) => {
@@ -1064,7 +1114,6 @@ function gridY(max, y, L, W, R, nt) {
   return g;
 }
 
-// Show the tooltip of the point (or bar) under the finger/mouse in the chart's heading.
 // Show the tooltip of the point (or bar) under the finger/mouse in the chart's heading. All charts of the
 // same kind (hourly, daily, monthly, yearly) follow along, showing the same hour/day/month/year.
 let hoverCharts = [];
@@ -1145,11 +1194,15 @@ function chartSVG(c, vals, t0, opt = {}) {
   });
   let g = gridY(max, y, L, W, R);
   // day ticks at local midnight (or every 6 h for short ranges)
-  const tick = vals.length <= 24 ? 3 : vals.length <= 72 ? 12 : vals.length <= 168 ? 24 : 72;
+  const hourW = (W - L - R) / Math.max(1, n);
+  const tick = n <= 24 ? 3 : n <= 72 ? 12 : [24, 72, 120, 168].find(h => hourW * h >= LABEL_W) || 168;
+  // daily view: weekly, half-monthly or monthly ticks, whichever leaves room for the labels
+  const dayW = (W - L - R) / Math.max(1, n), monthly = n > 120;
+  const tickDays = monthly ? [1] : dayW * 7 >= LABEL_W ? [1, 8, 15, 22] : [1, 15];
+  const everyMonth = monthly ? [1, 2, 3, 4, 6].find(k => dayW * 28 * k >= LABEL_W) || 12 : 1;
   for (let i = 0; daily && i < vals.length; i++) {
     const tm = new Date(t0 + i * DAY);
-    const monthly = vals.length > 120;
-    if (tm.getUTCDate() !== 1 && (monthly || tm.getUTCDate() % 7 !== 1 || tm.getUTCDate() > 29)) continue;
+    if (!tickDays.includes(tm.getUTCDate()) || tm.getUTCMonth() % everyMonth) continue;
     const xx = xb(i).toFixed(1);
     g += `<line x1="${xx}" x2="${xx}" y1="${T}" y2="${H - B}" stroke="var(--grid)"/>`;
     g += `<text x="${xx}" y="${H - 6}" text-anchor="middle">${fmtMonth.format(tm)}</text>`;
@@ -1179,8 +1232,8 @@ function chartSVG(c, vals, t0, opt = {}) {
     (LIMITS[c] && !daily ? '<div class="muted small lim">' + t("limit") + " " + t("lim_" + c) + "</div>" : "") + "</div>";
 }
 
-$("station").addEventListener("change", (e) => select(e.target.value));
-$("locate").addEventListener("click", locate);
+$("station").addEventListener("change", (e) => { byHand = true; select(e.target.value); });
+$("locate").addEventListener("click", () => { byHand = false; locate(); });
 $("mapBtn").addEventListener("click", toggleMap);
 $("lang").addEventListener("change", (e) => {
   localStorage.setItem("lang", e.target.value);
@@ -1255,6 +1308,7 @@ function showPick() {
 // View the page as if standing at this place (the real location stays saved for 📍 Me).
 function pickPlace(lat, lon, code) {
   here = { lat, lon, picked: true };
+  byHand = true;
   fillSelect();
   select(code || nearest().code);
   updateStatus();
@@ -1288,6 +1342,8 @@ function rerenderCharts() {
 }
 let resizeTimer;
 window.addEventListener("resize", () => { clearTimeout(resizeTimer); resizeTimer = setTimeout(rerenderCharts, 200); });
+document.addEventListener("visibilitychange", refreshIfOld);
+setInterval(refreshIfOld, 60e3);
 init();
 </script>
 </body>
