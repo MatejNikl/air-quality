@@ -22,6 +22,7 @@
             --v0: #1757ac; --v1: #257de0; --v2: #6aabf1; --v3: #b6d5f8; }
   }
   * { box-sizing: border-box; }
+  [hidden] { display: none !important; }
   body { margin: 0; font: 16px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
          background: var(--bg); color: var(--text); }
   main { max-width: 760px; margin: 0 auto; padding: 10px 8px 32px; }
@@ -34,6 +35,11 @@
                    border-radius: 8px; padding: 6px 10px; }
   select { flex: 1 1 240px; min-width: 0; }
   button { cursor: pointer; }
+  #places { gap: 6px; margin-bottom: 8px; }
+  #places button { padding: 4px 12px; border-radius: 999px; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  #placeForm { margin-top: 8px; }
+  #placeName { font: inherit; color: inherit; background: var(--bg); border: 1px solid var(--line); border-radius: 8px;
+               padding: 6px 10px; flex: 1 1 160px; min-width: 0; }
   #ranges { gap: 4px; }
   #ranges button { padding: 5px 8px; }
   button.on { background: var(--accent); color: #fff; border-color: var(--accent); }
@@ -98,11 +104,19 @@
   <div class="muted" id="status" data-i18n="loading">Loading…</div>
 
   <section class="card">
+    <div class="row" id="places" hidden></div>
     <div class="row">
       <select id="station" aria-label="Station"></select>
       <button id="locate" type="button" data-i18n="me" data-i18n-title="meTitle">📍 Me</button>
       <button id="mapBtn" type="button" data-i18n="mapBtn" data-i18n-title="mapTitle">🗺 Map</button>
+      <button id="star" type="button" aria-expanded="false" aria-controls="placeForm" hidden>☆</button>
     </div>
+    <form class="row" id="placeForm" autocomplete="off" hidden>
+      <input id="placeName" maxlength="30" enterkeyhint="done" data-i18n-label="placeName">
+      <button data-i18n="save"></button>
+      <button id="placeRemove" type="button" data-i18n="remove"></button>
+      <button id="placeCancel" type="button" data-i18n="cancel"></button>
+    </form>
     <div id="mapBox" hidden>
       <div id="map" style="height:60vh;margin-top:10px;border-radius:8px"></div>
       <div class="muted small" style="margin-top:4px" data-i18n="mapHint"></div>
@@ -167,6 +181,8 @@ const I18N = {
   en: {
     title: "Air quality near me", loading: "Loading…", me: "📍 Me", meTitle: "Use my location",
     mapBtn: "🗺 Map", mapTitle: "Pick a place on the map",
+    savePlace: "Save this place", editPlace: "Rename or remove this saved place", placeName: "Name of the place", placeHint: "Name, e.g. Home",
+    save: "Save", remove: "Remove", cancel: "Cancel",
     mapHint: "Tap anywhere to see air quality there, or tap a station dot. The colour and number of a dot show the station's latest rating, from 1 (best) to 6 (worst); grey = no current rating.",
     latestH: "Latest measurements", th24: "24 h avg",
     otherNote: " Pollutants this station doesn't measure come from the nearest station that does, if close enough (named in blue, also under its chart).", historyH: "History", r3m: "3 m", r1y: "1 y", rAll: "All",
@@ -185,6 +201,7 @@ const I18N = {
     newest: (d) => "Newest data: " + d + ".", lateData: " ČHMÚ hasn't published newer data yet (usually ~30 min after the hour).",
     liveDown: " Live feed unavailable, showing the last hourly build.",
     picked: (p) => " Showing a place picked on the map (" + p + "). Tap 📍 Me to go back to your location.",
+    showing: (name) => " Showing your saved place " + name + ". Tap 📍 Me to go back to your location.",
     yourLoc: (p, saved) => " Your location: " + p + (saved ? " (last known)" : "") + ".",
     noLoc: (m) => " Location unavailable (" + m + "), pick a station from the list.",
     noRecent: " (no recent data)", dataFrom: (d) => " (data from " + d + ")", owner: "Owner", viaWeb: "values from ČHMÚ's website",
@@ -224,6 +241,8 @@ const I18N = {
   cs: {
     title: "Kvalita ovzduší v okolí", loading: "Načítám…", me: "📍 Moje poloha", meTitle: "Použít mou polohu",
     mapBtn: "🗺 Mapa", mapTitle: "Vybrat místo na mapě",
+    savePlace: "Uložit toto místo", editPlace: "Přejmenovat nebo odebrat uložené místo", placeName: "Název místa", placeHint: "Název, např. Domov",
+    save: "Uložit", remove: "Odebrat", cancel: "Zrušit",
     mapHint: "Klepněte kamkoli na mapu a uvidíte kvalitu ovzduší v tom místě, nebo klepněte na tečku stanice. Barva a číslo tečky ukazují aktuální hodnocení stanice od 1 (nejlepší) do 6 (nejhorší); šedá = bez aktuálního hodnocení.",
     latestH: "Aktuální měření", th24: "Průměr 24 h",
     otherNote: " Látky, které tato stanice neměří, se berou z nejbližší stanice, která je měří, pokud je dost blízko; její název je uveden modře (i pod grafem).", historyH: "Historie", r3m: "3 měs.", r1y: "1 rok", rAll: "Vše",
@@ -242,6 +261,7 @@ const I18N = {
     newest: (d) => "Nejnovější data: " + d + ".", lateData: " ČHMÚ zatím novější data nezveřejnil (obvykle ~30 min po celé hodině).",
     liveDown: " Živá data nejsou dostupná, zobrazuje se stav z poslední hodinové aktualizace.",
     picked: (p) => " Zobrazeno místo vybrané na mapě (" + p + "). Tlačítkem 📍 Moje poloha se vrátíte zpět.",
+    showing: (name) => " Zobrazeno uložené místo " + name + ". Tlačítkem 📍 Moje poloha se vrátíte zpět.",
     yourLoc: (p, saved) => " Vaše poloha: " + p + (saved ? " (naposledy známá)" : "") + ".",
     noLoc: (m) => " Poloha není dostupná (" + m + "), vyberte stanici ze seznamu.",
     noRecent: " (žádná čerstvá data)", dataFrom: (d) => " (data z " + d + ")", owner: "Vlastník", viaWeb: "hodnoty z webu ČHMÚ",
@@ -294,6 +314,7 @@ function applyStatic() {
   document.querySelectorAll("[data-i18n]").forEach(el => { el.textContent = t(el.dataset.i18n); });
   document.querySelectorAll("[data-i18n-title]").forEach(el => { el.title = t(el.dataset.i18nTitle); });
   document.querySelectorAll("[data-i18n-html]").forEach(el => { el.innerHTML = t(el.dataset.i18nHtml); });
+  document.querySelectorAll("[data-i18n-label]").forEach(el => { el.setAttribute("aria-label", t(el.dataset.i18nLabel)); });
   $("lang").value = langPref();
   $("lang").options[0].textContent = "Auto (" + (detectLang() === "cs" ? "Čeština" : "English") + ")";
 }
@@ -574,7 +595,9 @@ function updateStatus() {
   if (LIVE_URL && !liveOk) s += t("liveDown");
   else if (newest && Date.now() - (Date.parse(newest) + HOUR) > 100 * 60e3) s += t("lateData");
   const p = here ? here.lat.toFixed(3) + ", " + here.lon.toFixed(3) : "";
-  if (here?.picked) s += t("picked", p);
+  const place = here?.picked && savedHere();
+  if (place) s += t("showing", place.name);
+  else if (here?.picked) s += t("picked", p);
   else if (here) s += t("yourLoc", p, here.saved);
   $("status").textContent = s;
 }
@@ -634,6 +657,7 @@ async function select(code) {
   current = st.code;
   localStorage.setItem("station", current);
   $("station").value = current;
+  renderPlaces();
   $("stationInfo").innerHTML = esc([st.region, stationType(st), st.alt, here ? t("fromYou", fmtKm(km(here, st))) : null]
     .filter(Boolean).join(" · ")) + (st.extra ? `<br>${t("owner")}: ${esc(st.owner)} · <a href="${WEB_TABLE}">${t("viaWeb")}</a>` : "");
   renderCommunity(here || st);
@@ -1232,8 +1256,70 @@ function chartSVG(c, vals, t0, opt = {}) {
     (LIMITS[c] && !daily ? '<div class="muted small lim">' + t("limit") + " " + t("lim_" + c) + "</div>" : "") + "</div>";
 }
 
-$("station").addEventListener("change", (e) => { byHand = true; select(e.target.value); });
-$("locate").addEventListener("click", () => { byHand = false; locate(); });
+// ---- saved places: kept only in this browser ----
+// {id, name, lat, lon, code}; code only when the place is a certain station rather than "the nearest one to this spot"
+const loadPlaces = () => JSON.parse(localStorage.getItem("places") || "[]");
+// what the page shows now, as a place to save
+function shownPlace() {
+  if (here && nearest().code === current) return { lat: here.lat, lon: here.lon };
+  const st = stations.find(s => s.code === current);
+  return { lat: st.lat, lon: st.lon, code: st.code };
+}
+// the saved place the page shows now; within 200 m counts, as the phone's location is never quite the same
+function savedHere() {
+  const at = shownPlace();
+  return loadPlaces().filter(p => km(at, p) < 0.2 && (!p.code || p.code === current)).sort((a, b) => km(at, a) - km(at, b))[0];
+}
+function renderPlaces() {
+  const places = loadPlaces(), on = savedHere();
+  $("places").hidden = !places.length;
+  $("places").innerHTML = places.map(p => `<button type="button" data-id="${p.id}"${p.id === on?.id ? ' class="on" aria-current="true"' : ""}>${esc(p.name)}</button>`).join("");
+  const star = $("star");
+  star.hidden = false;
+  star.textContent = on ? "★" : "☆";
+  star.title = t(on ? "editPlace" : "savePlace");
+  star.setAttribute("aria-label", star.title);
+  $("placeName").placeholder = t("placeHint");
+}
+let editing = null;   // the place in the form; a location or new data arriving meanwhile must not change it
+function openPlaceForm() {
+  editing = savedHere() || { ...shownPlace(), station: stations.find(s => s.code === current).name };
+  $("placeName").value = editing.name || "";
+  $("placeRemove").hidden = !editing.id;
+  $("placeForm").hidden = false;
+  $("star").setAttribute("aria-expanded", "true");
+  $("placeName").focus();
+}
+function closePlaceForm() {
+  $("placeForm").hidden = true;
+  $("star").setAttribute("aria-expanded", "false");
+}
+function storePlaces(places) {
+  localStorage.setItem("places", JSON.stringify(places));
+  closePlaceForm();
+  renderPlaces();
+  updateStatus();
+}
+$("star").addEventListener("click", () => $("placeForm").hidden ? openPlaceForm() : closePlaceForm());
+$("placeCancel").addEventListener("click", closePlaceForm);
+$("placeRemove").addEventListener("click", () => storePlaces(loadPlaces().filter(p => p.id !== editing.id)));
+$("placeForm").addEventListener("submit", (e) => {
+  e.preventDefault();
+  const { id, lat, lon, code, station } = editing;
+  const place = { id: id || Date.now(), name: $("placeName").value.trim() || editing.name || station, lat, lon, code };
+  const places = loadPlaces(), i = places.findIndex(p => p.id === id);
+  if (i < 0) places.push(place); else places[i] = place;
+  storePlaces(places);
+});
+$("places").addEventListener("click", (e) => {
+  const p = loadPlaces().find(p => p.id === Number(e.target.dataset.id));
+  if (!p) return;
+  pickPlace(p.lat, p.lon, stations.some(s => s.code === p.code) && p.code);
+  map?.panTo([p.lat, p.lon]);
+});
+
+$("station").addEventListener("change", (e) => { closePlaceForm(); byHand = true; select(e.target.value); });
+$("locate").addEventListener("click", () => { closePlaceForm(); byHand = false; locate(); });
 $("mapBtn").addEventListener("click", toggleMap);
 $("lang").addEventListener("change", (e) => {
   localStorage.setItem("lang", e.target.value);
@@ -1307,11 +1393,13 @@ function showPick() {
 }
 // View the page as if standing at this place (the real location stays saved for 📍 Me).
 function pickPlace(lat, lon, code) {
+  closePlaceForm();
   here = { lat, lon, picked: true };
   byHand = true;
   fillSelect();
   select(code || nearest().code);
   updateStatus();
+  if (!map) return;   // a saved place, with the map not opened yet
   showPick();
   drawStations();
 }
