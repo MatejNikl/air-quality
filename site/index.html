@@ -681,7 +681,7 @@ async function select(code) {
   try { await load("history", st.code); } catch (e) {
     $("latestBody").innerHTML = '<tr><td colspan="3" class="err">' + esc(e.message) + "</td></tr>";
   }
-  await loadAll("history");
+  await Promise.all([loadAll("history"), loadAll("typical")]);
   if (current !== st.code) return;
   renderLatest(st);
   renderCharts(st);
@@ -804,41 +804,48 @@ function renderLatest(st) {
 const mean = (a) => { const v = a.filter(x => x != null && isFinite(x)); return v.length ? v.reduce((p, q) => p + q, 0) / v.length : null; };
 const range0 = (n) => [...Array(n).keys()];
 
-// Expected average of the coming night (22-06, or what is left of it) against the last 3 hours.
-// Same formula as scripts/train_outlook.py, with the forecast wind in place of the measured one.
-function outlookFor(src, c, night) {
-  const { offset, minChange, coef } = forecast.model;
-  const h = histCache[src.code], wx = forecast.stations[src.code], last = latest[src.code]?.[c];
-  if (!coef[c] || !h || !wx || !last || !isFresh(last.t)) return null;
-  const s = h.series[c], now = Math.round((Date.parse(last.t) - Date.parse(h.start)) / HOUR);
-  const x = (i) => s[i] == null ? null : Math.log(Math.max(s[i], 0) + offset);
-  const usual = (i) => { const v = range0(30).map(d => x(i - 24 * (d + 1))).filter(v => v != null); return v.length >= 15 ? mean(v) : null; };
+// Forecast for the 24 hours after the newest one: how far off the usual level it is now and was over the last day, and
+// the wind. Same formula as scripts/train_outlook.py, with the forecast wind in place of the measured one.
+// The 24 h charts draw the first hours of it and the outlook averages those of the night, so the two always agree.
+function expectedHours(st, c) {
+  const coef = forecast?.model.coef[c], wx = forecast?.stations[st.code], h = histCache[st.code], typical = typicalCache[st.code];
+  if (!coef || !wx || !h?.series[c] || !typical?.series[c]) return null;
+  const { offset } = forecast.model, newest = newestHour(), now = 23, t0 = newest - now * HOUR;   // hour 0 is a day back
+  const i0 = Math.round((t0 - Date.parse(h.start)) / HOUR), w0 = Math.round((t0 - Date.parse(forecast.start)) / HOUR);
+  const vals = range0(24).map(i => h.series[c][i0 + i] ?? null), usual = usualValues(c, typical, t0, 24 + coef.length);
+  const log = (v) => v == null ? null : Math.log(Math.max(v, 0) + offset);
+  const wind = (i) => wx.wind[w0 + i] == null ? null : Math.log(wx.wind[w0 + i] + 0.5);
   const anomaly = (n, need) => {
-    const v = range0(n).map(k => [x(now - k), usual(now - k)]).filter(([a, b]) => a != null && b != null).map(([a, b]) => a - b);
+    const v = range0(n).map(k => now - k).filter(i => vals[i] != null && usual[i] != null).map(i => log(vals[i]) - log(usual[i]));
     return v.length >= need ? mean(v) : null;
   };
-  const w0 = Math.round((Date.parse(last.t) - Date.parse(forecast.start)) / HOUR);
-  const wind = (i) => wx.wind[w0 + i] == null ? null : Math.log(wx.wind[w0 + i] + 0.5);
-  const a3 = anomaly(3, 2), a24 = anomaly(24, 16), wNow = mean([wind(0), wind(-1), wind(-2)]), usualNow = usual(now);
-  const leads = night.map(ts => (ts - Date.parse(last.t)) / HOUR).filter(h => h >= 1 && h <= coef[c].length), parts = [];
-  for (const lead of leads) {
-    const u = usual(now + lead), wAt = wind(lead), wAvg = mean(range0(Math.min(lead, 6)).map(k => wind(lead - k)));
-    if ([a3, a24, wNow, usualNow, u, wAt].includes(null)) return null;
-    const b = coef[c][lead - 1];
-    parts.push({
-      value: Math.exp(u + b[0] + b[1] * a3 + b[2] * a24 + b[3] * wNow + b[4] * wAt + b[5] * wAvg) - offset,
-      clock: u - usualNow, wind: b[4] * (wAt - wNow) + b[5] * (wAvg - wNow), speed: wx.wind[w0 + lead],
-    });
-  }
+  const a3 = anomaly(3, 2), a24 = anomaly(24, 16), wNow = mean([wind(now), wind(now - 1), wind(now - 2)]);
+  if ([a3, a24, wNow].includes(null)) return null;
+  const usualNow = mean(usual.slice(now - 2, now + 1).map(log));
+  const ahead = coef.map((b, k) => {
+    const i = now + k + 1, u = log(usual[i]), wAt = wind(i), wAvg = mean(range0(Math.min(k + 1, 6)).map(j => wind(i - j)));
+    if (u == null || wAt == null) return null;
+    return {
+      value: Math.max(0, Math.exp(u + b[0] + b[1] * a3 + b[2] * a24 + b[3] * wNow + b[4] * wAt + b[5] * wAvg) - offset),
+      // what moves it away from the current value, for the outlook's reason
+      wind: b[4] * (wAt - wNow) + b[5] * (wAvg - wNow), clock: u - usualNow, settle: a3 * (b[1] - 1), speed: wx.wind[w0 + i],
+    };
+  });
+  return { newest, recent: mean(vals.slice(now - 2)), speed: Math.exp(wNow) - 0.5, ahead };
+}
+
+// Expected average of the coming night (22-06, or what is left of it) against the last 3 hours.
+function outlookFor(src, c, night) {
+  const e = expectedHours(src, c);
+  const parts = e ? night.map(ts => e.ahead[(ts - e.newest) / HOUR - 1]).filter(Boolean) : [];
   if (!parts.length) return null;
-  const recent = mean([s[now], s[now - 1], s[now - 2]]), value = mean(parts.map(p => p.value));
-  const dir = Math.abs(value - recent) > Math.max(minChange[c], 0.25 * recent) ? Math.sign(value - recent) : 0;
+  const avgOf = (key) => mean(parts.map(p => p[key])), value = avgOf("value"), speed = avgOf("speed");
+  const dir = Math.abs(value - e.recent) > Math.max(forecast.model.minChange[c], 0.25 * e.recent) ? Math.sign(value - e.recent) : 0;
   // the reason is whatever pushes hardest in the predicted direction
-  const speed0 = Math.exp(wNow) - 0.5, speed1 = mean(parts.map(p => p.speed));
   const why = [
-    [mean(parts.map(p => p.wind)), () => t("whyWind", num(speed0), num(speed1), speed1 > speed0)],
-    [mean(parts.map(p => p.clock)), () => t("whyClock", dir > 0)],
-    [-a3 * (1 - mean(leads.map(l => coef[c][l - 1][1]))), () => t("whyUsual", dir > 0)],
+    [avgOf("wind"), () => t("whyWind", num(e.speed), num(speed), speed > e.speed)],
+    [avgOf("clock"), () => t("whyClock", dir > 0)],
+    [avgOf("settle"), () => t("whyUsual", dir > 0)],
   ].sort((p, q) => dir * (q[0] - p[0]))[0];
   return { dir, value, why: dir * why[0] > 0.05 ? why[1]() : null };
 }
@@ -866,6 +873,7 @@ function renderOutlook(st) {
   if ($("ventCard").hidden) return;
   renderVent(wx, start, nowI);
 
+  if (!isFresh(new Date(newestHour()).toISOString())) return;   // a guess from hours-old values would mislead
   const nowTs = start + nowI * HOUR, night = nightHours(nowTs);
   // one pollutant from traffic and one kind of particles; PM10 only where PM2.5 isn't available
   const lines = [];
@@ -1033,7 +1041,8 @@ function hourlyChart(st, c, h, usual) {
   const opt = {};
   if (usual) {
     opt.usual = usualValues(c, usual, t0, vals.length + USUAL_AHEAD);
-    opt.expected = expectedValues(st, c, vals, opt.usual, t0);
+    const ahead = expectedHours(st, c)?.ahead.slice(0, USUAL_AHEAD);
+    if (ahead?.some(Boolean)) opt.expected = [...Array(vals.length).fill(null), ...ahead.map(x => x?.value ?? null)];
   }
   if (!isNoisy(st, c)) return chartSVG(c, vals, t0, opt);
   const sm = smooth3(all.slice(Math.max(0, from - 2))).slice(from - Math.max(0, from - 2));
@@ -1049,26 +1058,6 @@ function usualValues(c, d, t0, n) {
     const free = d.free.includes(day) || [0, 6].includes(new Date(day).getUTCDay());
     return lines[free ? "free" : "weekday"]?.[Number(fmtHour.format(tm))] ?? null;
   });
-}
-// Forecast for the hours after the newest one: how far off the usual level it is now and was over the last day, and the
-// wind. Same formula as fit_expected in scripts/train_outlook.py, with the forecast wind in place of the measured one.
-function expectedValues(st, c, vals, usual, t0) {
-  const coef = forecast?.model.hourly?.[c], wx = forecast?.stations[st.code];
-  if (!coef || !wx) return null;
-  const { offset } = forecast.model, now = vals.length - 1, w0 = Math.round((t0 - Date.parse(forecast.start)) / HOUR);
-  const log = (v) => v == null ? null : Math.log(Math.max(v, 0) + offset);
-  const wind = (i) => wx.wind[w0 + i] == null ? null : Math.log(wx.wind[w0 + i] + 0.5);
-  const anomaly = (n, need) => {
-    const v = range0(n).map(k => now - k).filter(i => vals[i] != null && usual[i] != null).map(i => log(vals[i]) - log(usual[i]));
-    return v.length >= need ? mean(v) : null;
-  };
-  const known = [anomaly(3, 2), anomaly(24, 16), mean([wind(now), wind(now - 1), wind(now - 2)])];
-  const out = coef.map((b, k) => {
-    const i = now + k + 1, x = [...known, wind(i), mean(range0(Math.min(k + 1, 6)).map(j => wind(i - j)))];
-    if (usual[i] == null || x.includes(null)) return null;
-    return Math.max(0, Math.exp(log(usual[i]) + b[0] + x.reduce((sum, v, j) => sum + v * b[j + 1], 0)) - offset);
-  });
-  return out.every(v => v == null) ? null : [...Array(vals.length).fill(null), ...out];
 }
 const EXPECTED_LINE = 'fill="none" stroke="var(--accent)" stroke-width="2.4" stroke-dasharray="0 4.5" stroke-linecap="round"';
 const USUAL_LINE = 'fill="none" stroke="var(--text)" stroke-width="1.4" stroke-dasharray="5 3" opacity="0.75"';

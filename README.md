@@ -49,10 +49,11 @@ then put its URL into `LIVE_URL` in `site/index.html`. With `LIVE_URL` empty the
 - `scripts/aladin.py` reads the wind and ventilation index forecast (72 hours) at each station from ČHMÚ's ALADIN
   weather model, <https://opendata.chmi.cz/meteorology/weather/nwp_aladin/CZ_1km/>, during the hourly build. It needs
   `pip install eccodes numpy`; without them the page is built without the outlook.
-- The page compares the coming night's expected NO₂ and PM2.5 (or PM10) with the last 3 hours, using a small regression
-  on recent readings, the usual daily pattern and the wind. `scripts/train_outlook.py` fits it (`scripts/outlook_model.json`).
-- Checked on 2026 data, on weeks left out of the fit and with *measured* wind: "rise / fall / no clear change" was right
-  72–77 % of the time for NO₂ (always saying "no change": 52–63 %) and 59–62 % for PM2.5 (45–60 %).
+- `scripts/train_outlook.py` fits a small regression (`scripts/outlook_model.json`) that predicts NO₂, NOₓ and PM for the
+  next 24 hours from recent readings, the usual level (see Typical day) and the wind. The outlook averages the coming night's
+  hours for NO₂ and PM2.5 (or PM10) and compares them with the last 3 hours; the 24 h charts draw the first 6 hours.
+- Checked on December 2025 to November 2026, on weeks left out of the fit and with *measured* wind: "rise / fall / no clear
+  change" was right 72–76 % of the time for NO₂ (always saying "no change": 53–64 %) and 59–62 % for PM2.5 (45–60 %).
   With forecast wind it will be somewhat worse.
 - `archive/forecast/`: every ALADIN run the page used (kept only by us; ČHMÚ deletes them after about 3 days), saved to
   compare the outlooks with what was then measured.
@@ -62,8 +63,7 @@ then put its URL into `LIVE_URL` in `site/index.html`. With `LIVE_URL` empty the
 
 - The 24 h charts show, as a dashed line, what is usual at each hour and in the next 6: the average for that hour on
   weekdays, or on weekends and Czech public holidays, without the highest and lowest tenth of values. `scripts/build.py` computes it into `data/typical/`.
-- For NO₂, NOₓ and PM, a dotted line shows what we expect in those 6 hours, from the current values, the usual level and
-  the forecast wind (`fit_expected` in `scripts/train_outlook.py`). On weeks left out of the fit and with *measured* wind,
+- For NO₂, NOₓ and PM, a dotted line shows what we expect in those 6 hours (see Outlook). On weeks left out of the fit and with *measured* wind,
   its error was 54–58 % of the usual line's 1 hour ahead and 74–79 % 6 hours ahead. For O₃ it hardly helped.
 - The usual level uses the last 61 days plus 46 days either side of today's date in each of the two years before. Tested on Prague
   stations by predicting each following week from January 2025 to December 2026, this beat the last 1, 2, 3, 6 or 12
