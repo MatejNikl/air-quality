@@ -62,7 +62,10 @@ then put its URL into `LIVE_URL` in `site/index.html`. With `LIVE_URL` empty the
 
 - The 24 h charts show, as a dashed line, what is usual at each hour and in the next 6: the average for that hour on
   weekdays, or on weekends and Czech public holidays, without the highest and lowest tenth of values. `scripts/build.py` computes it into `data/typical/`.
-- It uses the last 61 days plus 46 days either side of today's date in each of the two years before. Tested on Prague
+- For NO₂, NOₓ and PM, a dotted line shows what we expect in those 6 hours, from the current values, the usual level and
+  the forecast wind (`fit_expected` in `scripts/train_outlook.py`). On weeks left out of the fit and with *measured* wind,
+  its error was 54–58 % of the usual line's 1 hour ahead and 74–79 % 6 hours ahead. For O₃ it hardly helped.
+- The usual level uses the last 61 days plus 46 days either side of today's date in each of the two years before. Tested on Prague
   stations by predicting each following week from January 2025 to December 2026, this beat the last 1, 2, 3, 6 or 12
   months alone (error 6–20 % lower than with the last 3 months). Separate lines for Saturday and Sunday, or for Friday,
   made no difference.
