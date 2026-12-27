@@ -392,30 +392,30 @@ let current = null;         // selected station code
 let byHand = false;         // the station was picked by hand, so a location that arrives later must not replace it
 let range = Number(localStorage.getItem("range") || 72);
 if (range < 0) range = 24;   // the former "Typical day" view, now part of 24 h
-let histCache = {}, dailyCache = {}, longCache = {}, typicalCache = {};   // replaced by empty ones on a refresh
-let forecast = null;        // data/outlook.json: ČHMÚ wind and ventilation forecast + the fitted outlook model
+let cache = {};             // cache[kind][code]: the station files loaded so far; replaced by an empty one on a refresh
+let model = null;           // data/model.json: the fitted outlook model
 let sources = [];           // [{c, st, d}] which station each pollutant row (and chart) comes from
 // fetch data/<kind>/<code>.json once; hourly histories get the newest live hour appended
-async function load(kind, code) {
-  const cache = { history: histCache, daily: dailyCache, longterm: longCache, typical: typicalCache }[kind];
-  if (!cache[code]) {
-    const d = await getJSON("data/" + kind + "/" + code + ".json");
+let loading = {};           // the same files on their way, so that nothing is fetched twice
+function load(kind, code) {
+  const key = kind + "/" + code, into = (cache[kind] ||= {}), mine = loading;
+  return mine[key] ||= (async () => {
+    const d = await getJSON("data/" + key + ".json");
     if (kind === "history") {
       const extra = stations.find(s => s.code === code)?.extra;
       await (extra ? fillFromWeb(code, d) : fillBuildGap(code, d));
       extendHistory(code, d);
       if (extra) padToNow(d);
     }
-    cache[code] = d;
-  }
-  return cache[code];
+    return into[code] = d;
+  })().catch((e) => { delete mine[key]; throw e; });
 }
+const loaded = (kind, code) => cache[kind]?.[code];
 // load for every row's station; a failed file just leaves that row/chart empty
 async function loadAll(kind) {
   const codes = [...new Set(sources.map(x => x.st.code))];
   await Promise.all(codes.map(code => load(kind, code).catch(() => null)));
-  const cache = { history: histCache, daily: dailyCache, longterm: longCache, typical: typicalCache }[kind];
-  return (code) => cache[code];
+  return (code) => loaded(kind, code);
 }
 const srcNote = (x) => x.d != null ? '<div class="small src chartsrc">' + esc(x.st.name) + " · " + fmtKm(x.d) + " km" + (x.st.extra ? " · " + esc(x.st.owner) : "") + "</div>" : "";
 
@@ -436,58 +436,96 @@ const newestHour = () => Math.max(...Object.values(latest).flatMap(o => Object.v
 // Without the Worker's /web/ routes the extra stations are only as new as the last build, so they must not
 // displace fresher stations: they are used on their own accord only when at most an hour behind.
 const isLate = (st, l) => !!st.extra && Date.parse(l.t) < newestHour() - HOUR;
+let assumeExtra = false;    // see needsExtra
+const isUsable = (st, l) => (assumeExtra && st.extra) || (isFresh(l.t) && !isLate(st, l));
 
-async function getJSON(url) {
+let early = {};             // files requested by init before it was known that they are needed
+function getJSON(url) {
+  const p = early[url];
+  delete early[url];
+  return p || fetchJSON(url);
+}
+async function fetchJSON(url) {
   const r = await fetch(url, { cache: "no-cache" });
   if (!r.ok) throw new Error(url + ": " + r.status);
   return r.json();
 }
 
 // Load the last build's data and the newest live hour, and forget the histories loaded before.
+// The page waits for the live values only briefly; when they come later than that, it is drawn again.
+const LIVE_WAIT = 1500;
 async function loadData() {
-  const [s, l, f] = await Promise.all([getJSON("data/stations.json"), getJSON("data/latest.json"),
-    getJSON("data/outlook.json").catch(() => null)]);   // the page works without the outlook
+  const get = (url) => LIVE_URL ? fetch(url, { cache: "no-cache", signal: AbortSignal.timeout(8000) }) : Promise.reject();
+  const liveFile = get(LIVE_URL), webFile = get(WEB_URL + "now");
+  for (const p of [liveFile, webFile]) p.catch(() => {});   // handled where they are used
+  const [s, l, m] = await Promise.all([getJSON("data/stations.json"), getJSON("data/latest.json"),
+    getJSON("data/model.json").catch(() => null)]);   // the page works without the outlook
   const before = latest;
-  forecast = f;
+  model = m;
   stations = s.stations; latest = l.latest; seriesMap = s.series || {};
   // on a refresh, the live values shown so far may be newer than the build
   for (const [code, comps] of Object.entries(before)) for (const [comp, x] of Object.entries(comps)) keepNewer(code, comp, x);
   liveOk = webOk = false;
-  await Promise.all([mergeLive(seriesMap), mergeLiveExtra()]);
-  histCache = {}; dailyCache = {}; longCache = {}; typicalCache = {}; communityAvg = null;
-  hourFiles = {};
-  loadedAt = Date.now();
+  let drawn = false;
+  const redraw = () => { if (drawn && loadedAt === mine) { forget(); show(); } };
+  const live = mergeLive(liveFile).then(redraw);
+  const web = mergeLiveExtra(webFile).then((hourBefore) => {
+    if (needsExtra() || newestHour() !== hourBefore) redraw();
+    else if (drawn) fillSelect();
+  });
+  const wait = new Promise(done => setTimeout(done, LIVE_WAIT));
+  await Promise.race([live, wait]);
+  if (needsExtra()) await Promise.race([web, wait]);
+  forget();
+  communityAvg = null;
+  const mine = loadedAt = Date.now();
+  drawn = true;
+}
+function forget() { cache = {}; loading = {}; hourFiles = {}; }
+
+// The table with the extra stations' newest hour is slow, so it is waited for only if one of them would be used
+// when up to date.
+function needsExtra() {
+  assumeExtra = true;
+  try { return rowSources(startStation()).some(x => x.st.extra); } finally { assumeExtra = false; }
+}
+const startStation = () => !byHand && here ? nearest() : stations.find(s => s.code === (current || localStorage.getItem("station") || "AREP")) || stations[0];
+function show() {
+  fillSelect();
+  updateStatus();
+  return select(startStation().code);
 }
 
 // A page left open (or in the background) gets new data once what it shows is this old.
 const REFRESH_AFTER = 10 * 60e3;
-let loadedAt = 0, loading = false;
+let loadedAt = 0, busy = false;
 async function refreshIfOld() {
-  if (document.hidden || loading || Date.now() - loadedAt < REFRESH_AFTER) return;
+  if (document.hidden || busy || Date.now() - loadedAt < REFRESH_AFTER) return;
   if (!stations.length) return init();   // the first load failed
-  loading = true;
+  busy = true;
   try { await loadData(); } catch (e) { liveOk = false; }   // offline: try again later, meanwhile show what has become old
-  loading = false;
-  fillSelect();
-  select(byHand || !here ? current : nearest().code);
-  updateStatus();
+  busy = false;
+  show();
   if (here && !byHand) locate();   // the person may have moved since
 }
 
 async function init() {
-  loading = true;
+  busy = true;
   applyStatic();
+  here = JSON.parse(localStorage.getItem("here") || "null");
+  // most often the same stations are shown as last time
+  for (const code of JSON.parse(localStorage.getItem("lastCodes") || "[]"))
+    for (const kind of KINDS) {
+      const url = "data/" + kind + "/" + code + ".json";
+      (early[url] = fetchJSON(url)).catch(() => {});
+    }
   try {
     await loadData();
   } catch (e) {
     $("status").innerHTML = '<span class="err">' + esc(t("loadErr", e.message)) + "</span>";
     return;
-  } finally { loading = false; }
-  const saved = JSON.parse(localStorage.getItem("here") || "null");
-  if (saved) here = saved;
-  fillSelect();
-  select(here ? nearest().code : (localStorage.getItem("station") || "AREP"));
-  updateStatus();
+  } finally { busy = false; }
+  show().then(() => { early = {}; });
   locate();
 }
 
@@ -497,12 +535,11 @@ function keepNewer(code, comp, x) {
 }
 
 // Pull the newest hour straight from ČHMÚ (through the Worker); it may be newer than our last build.
-async function mergeLive(series) {
-  if (!LIVE_URL) return;
+async function mergeLive(file) {
   try {
-    const r = await fetch(LIVE_URL, { cache: "no-cache", signal: AbortSignal.timeout(4000) });
+    const r = await file;
     if (!r.ok) return;
-    for (const { code, comp, v, ts } of parseHourly(await r.text(), series)) {
+    for (const { code, comp, v, ts } of parseHourly(await r.text(), seriesMap)) {
       keepNewer(code, comp, { v, t: ts });
     }
     liveOk = true;
@@ -512,11 +549,13 @@ async function mergeLive(series) {
 // Newest hour of the extra stations, from the table on ČHMÚ's website (through the Worker).
 // That site labels an hour by its end, the open data by its start.
 const webHour = (t) => new Date(Date.parse(t) - HOUR).toISOString().slice(0, 19) + "Z";
-async function mergeLiveExtra() {
+// Returns the newest hour known before.
+async function mergeLiveExtra(file) {
   const extra = new Set(stations.filter(s => s.extra).map(s => s.code));
-  if (!LIVE_URL || !extra.size) return;
+  let before;
   try {
-    const { data } = await fetch(WEB_URL + "now", { cache: "no-cache", signal: AbortSignal.timeout(4000) }).then(r => r.json());
+    const { data } = await file.then(r => r.json());
+    before = newestHour();
     for (const row of data) {
       if (!extra.has(row.station_code)) continue;
       const ts = webHour(row.datetime);
@@ -527,6 +566,7 @@ async function mergeLiveExtra() {
     }
     webOk = true;
   } catch (e) { /* the hourly build still works without it */ }
+  return before ?? newestHour();
 }
 
 // valid rows of a ČHMÚ hourly CSV (8-11 = valid value types; 6 = invalid, e.g. calibration)
@@ -545,7 +585,7 @@ function parseHourly(text, series) {
 let hourFiles = {};
 function fetchHour(ms) {
   const key = new Date(ms).toISOString().slice(0, 13).replace(/[-T]/g, "");
-  return hourFiles[key] ||= fetch(LIVE_URL.replace(/\/now$/, "/hour/") + key, { signal: AbortSignal.timeout(6000) })
+  return hourFiles[key] ||= fetch(LIVE_URL.replace(/\/now$/, "/hour/") + key, { cache: ms < Date.now() - 4 * HOUR ? "force-cache" : "default", signal: AbortSignal.timeout(6000) })
     .then(r => r.ok ? r.text() : "").then(text => parseHourly(text, seriesMap)).catch(() => []);
 }
 async function fillBuildGap(code, h) {
@@ -613,7 +653,7 @@ function updateStatus() {
   $("status").textContent = s;
 }
 
-function withData(st) { return latest[st.code] && Object.values(latest[st.code]).some(x => isFresh(x.t) && !isLate(st, x)); }
+function withData(st) { return latest[st.code] && Object.values(latest[st.code]).some(x => isUsable(st, x)); }
 // note for the station list when a station isn't up to date
 function dataNote(st) {
   if (withData(st)) return "";
@@ -663,7 +703,10 @@ function locate() {
 }
 
 let shown = null;   // station whose values are on the page; they stay there while newer ones load
+let selectNo = 0;
+const KINDS = ["history", "typical", "forecast"];
 async function select(code) {
+  const no = ++selectNo;
   const st = stations.find(s => s.code === code) || stations[0];
   current = st.code;
   localStorage.setItem("station", current);
@@ -681,8 +724,9 @@ async function select(code) {
   try { await load("history", st.code); } catch (e) {
     $("latestBody").innerHTML = '<tr><td colspan="3" class="err">' + esc(e.message) + "</td></tr>";
   }
-  await Promise.all([loadAll("history"), loadAll("typical")]);
-  if (current !== st.code) return;
+  await Promise.all(KINDS.map(loadAll));
+  if (no !== selectNo) return;
+  localStorage.setItem("lastCodes", JSON.stringify([...new Set([st.code, ...sources.map(x => x.st.code)])]));
   renderLatest(st);
   renderCharts(st);
   shown = st.code;
@@ -712,7 +756,7 @@ function rowSources(st) {
     let best = null;
     for (const o of stations) {
       const l = latest[o.code]?.[c];
-      if (o === st || !l || !isFresh(l.t) || isLate(o, l) || isNoisy(o, c)) continue;   // prefer reliable hourly values
+      if (o === st || !l || !isUsable(o, l) || isNoisy(o, c)) continue;   // prefer reliable hourly values
       const d = km(st, o);
       if (d <= CAP_KM[c] && (!best || d < best.d)) best = { c, st: o, d };
     }
@@ -763,7 +807,7 @@ function renderLatest(st) {
   const late = st.extra && !withData(st);
   for (const { c, st: src, d } of sources) {
     const own = src === st;
-    const sh = histCache[src.code];
+    const sh = loaded("history", src.code);
     const l = rowValue(src, c, sh);
     const noisy = isNoisy(src, c);
     noisyShown ||= noisy;
@@ -808,10 +852,10 @@ const range0 = (n) => [...Array(n).keys()];
 // the wind, also over the last two days. Same formula as scripts/train_outlook.py, with forecast instead of measured wind.
 // The 24 h charts draw the first hours of it and the outlook averages those of the night, so the two always agree.
 function expectedHours(st, c) {
-  const coef = forecast?.model.coef[c], wx = forecast?.stations[st.code], h = histCache[st.code], typical = typicalCache[st.code];
+  const coef = model?.coef[c], wx = loaded("forecast", st.code), h = loaded("history", st.code), typical = loaded("typical", st.code);
   if (!coef || !wx || !h?.series[c] || !typical?.series[c]) return null;
-  const { offset } = forecast.model, newest = newestHour(), now = 23, t0 = newest - now * HOUR;   // hour 0 is a day back
-  const i0 = Math.round((t0 - Date.parse(h.start)) / HOUR), w0 = Math.round((t0 - Date.parse(forecast.start)) / HOUR);
+  const { offset } = model, newest = newestHour(), now = 23, t0 = newest - now * HOUR;   // hour 0 is a day back
+  const i0 = Math.round((t0 - Date.parse(h.start)) / HOUR), w0 = Math.round((t0 - Date.parse(wx.start)) / HOUR);
   const vals = range0(24).map(i => h.series[c][i0 + i] ?? null), usual = usualValues(c, typical, t0, 24 + coef.length);
   const log = (v) => v == null ? null : Math.log(Math.max(v, 0) + offset);
   const wind = (i) => {   // "past": the hours before the forecast's start, from earlier forecasts
@@ -845,7 +889,7 @@ function outlookFor(src, c, night) {
   const parts = e ? night.map(ts => e.ahead[(ts - e.newest) / HOUR - 1]).filter(Boolean) : [];
   if (!parts.length) return null;
   const avgOf = (key) => mean(parts.map(p => p[key])), value = avgOf("value"), speed = avgOf("speed");
-  const dir = Math.abs(value - e.recent) > Math.max(forecast.model.minChange[c], 0.25 * e.recent) ? Math.sign(value - e.recent) : 0;
+  const dir = Math.abs(value - e.recent) > Math.max(model.minChange[c], 0.25 * e.recent) ? Math.sign(value - e.recent) : 0;
   // the reason is whatever pushes hardest in the predicted direction
   const why = [
     [avgOf("wind"), () => t("whyWind", num(e.speed), num(speed), speed > e.speed)],
@@ -872,7 +916,7 @@ const median = (a) => { const v = a.filter(x => x != null).sort((p, q) => p - q)
 
 function renderOutlook(st) {
   $("outlook").innerHTML = "";
-  const wx = forecast?.stations[st.code], start = forecast && Date.parse(forecast.start);
+  const wx = loaded("forecast", st.code), start = wx && Date.parse(wx.start);
   const nowI = Math.floor((Date.now() - start) / HOUR);
   $("ventCard").hidden = !wx || nowI >= wx.vent.length - 24;   // hide a forecast that is about to run out
   if ($("ventCard").hidden) return;
@@ -1417,7 +1461,7 @@ function stationLevel(st) {
   let worst = null;
   for (const c of st.comps) {
     const l = latest[st.code]?.[c];
-    if (!l || !isFresh(l.t) || isLate(st, l) || isNoisy(st, c)) continue;
+    if (!l || !isUsable(st, l) || isNoisy(st, c)) continue;
     const lv = level(c, l.v);
     if (lv != null && (worst == null || lv > worst)) worst = lv;
   }
@@ -1497,7 +1541,7 @@ $("ranges").addEventListener("click", (e) => {
 });
 function rerenderCharts() {
   const st = stations.find(s => s.code === current);
-  if (st && histCache[current]) { renderLatest(st); renderCharts(st); }
+  if (st && loaded("history", current)) { renderLatest(st); renderCharts(st); }
 }
 let resizeTimer;
 window.addEventListener("resize", () => { clearTimeout(resizeTimer); resizeTimer = setTimeout(rerenderCharts, 200); });

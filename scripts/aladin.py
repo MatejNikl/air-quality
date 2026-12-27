@@ -84,7 +84,9 @@ def past_wind(keep_dir, run):
 
 
 def write_outlook(raw_dir, path, stations, keep_dir):
-    """Write the forecast and the fitted model for the page; the newest run is kept in raw_dir between builds.
+    """Write the fitted model to path and each station's forecast to forecast/<station>.json next to it.
+
+    The newest run is kept in raw_dir between builds.
 
     Every run the page used is also saved in keep_dir (committed), because ČHMÚ deletes them after about 3 days
     and they are needed for the wind of the past days and to check later how good the outlook was."""
@@ -115,6 +117,10 @@ def write_outlook(raw_dir, path, stations, keep_dir):
     with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "outlook_model.json")) as f:
         model = json.load(f)
     past = past_wind(keep_dir, data["run"])
-    out = {code: {**st, "past": past.get(code, [])} for code, st in data["stations"].items()}
+    out_dir = os.path.join(os.path.dirname(path), "forecast")
+    os.makedirs(out_dir, exist_ok=True)
+    for code, st in data["stations"].items():
+        with open(os.path.join(out_dir, code + ".json"), "w") as f:
+            json.dump({"start": start, **st, "past": past.get(code, [])}, f, separators=(",", ":"))
     with open(path, "w") as f:
-        json.dump({"start": start, "model": model, "stations": out}, f, separators=(",", ":"))
+        json.dump(model, f, separators=(",", ":"))
