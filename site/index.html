@@ -1322,7 +1322,7 @@ function chartSVG(c, vals, t0, opt = {}) {
   const tips = vals.map((v, i) => {
     if (daily) return fmtDate.format(new Date(t0 + i * DAY)) + ": " + num(v) + (opt.lo[i] != null ? " (" + num(opt.lo[i]) + "–" + num(opt.hi[i]) + ")" : "");
     const tm = new Date(t0 + i * HOUR);
-    if (opt.usual) return fmtHour.format(tm) + "–" + (Number(fmtHour.format(tm)) + 1) + " h: " + [i < measured && num(v), expected[i] != null && t("expected") + " " + num(expected[i]), usual[i] != null && t("usually") + " " + num(usual[i])].filter(Boolean).join(", ");
+    if (opt.usual) return Number(fmtHour.format(tm)) + "–" + (Number(fmtHour.format(tm)) + 1) + " h: " + [i < measured && num(v), expected[i] != null && t("expected") + " " + num(expected[i]), usual[i] != null && t("usually") + " " + num(usual[i])].filter(Boolean).join(", ");
     return fmtDay.format(tm) + " " + hourLabel(tm) + ": " + num(v) + (opt.raw ? " (" + t("raw") + " " + num(opt.raw[i]) + ")" : "");
   });
   return `<div class="chart" id="chart-${c}"><h3>${NAMES[c]}${opt.raw ? ' <span class="small">' + t(opt.usual ? "avg3h" : "smoothed") + "</span>" : ""} <span${opt.usual ? ' class="fit"' : ""} data-readout>${last != null ? t("last") + " " + num(last) + (usual[lastI] != null ? ", " + t("usually") + " " + num(usual[lastI]) : "") : t("noDataShort")}</span></h3>` +
