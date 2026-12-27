@@ -293,8 +293,8 @@ def write_typical_site(values, out_dir, now):
         kind, i = local[hour]
         found.setdefault(code, {}).setdefault(comp, {}).setdefault(kind, [[] for _ in range(24)])[i].append(value)
     today = now.astimezone(LOCAL_TZ).date()
-    # the page may be opened some days after the build, so it gets the coming holidays too
-    free = [d.isoformat() for d in (today + dt.timedelta(days=i) for i in range(8)) if is_free_day(d)]
+    # the page shows the last day too, and may be opened some days after the build
+    free = [d.isoformat() for d in (today + dt.timedelta(days=i) for i in range(-2, 8)) if is_free_day(d)]
     for code, comps in found.items():
         series = {}
         for comp, kinds in comps.items():

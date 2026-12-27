@@ -60,8 +60,8 @@ then put its URL into `LIVE_URL` in `site/index.html`. With `LIVE_URL` empty the
 
 ## Typical day
 
-- The "Typical day" button in History shows the average of each hour of the day, weekdays apart from weekends and Czech
-  public holidays, without the highest and lowest tenth of values. The latest value is a dot. `scripts/build.py` computes it into `data/typical/`.
+- The 24 h charts show, as a dashed line, what is usual at each hour and in the next 6: the average for that hour on
+  weekdays, or on weekends and Czech public holidays, without the highest and lowest tenth of values. `scripts/build.py` computes it into `data/typical/`.
 - It uses the last 61 days plus 46 days either side of today's date in each of the two years before. Tested on Prague
   stations by predicting each following week from January 2025 to December 2026, this beat the last 1, 2, 3, 6 or 12
   months alone (error 6–20 % lower than with the last 3 months). Separate lines for Saturday and Sunday, or for Friday,
