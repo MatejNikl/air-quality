@@ -18,6 +18,7 @@ import build
 BASE = "https://opendata.chmi.cz/meteorology/weather/nwp_aladin/CZ_1km/"
 FILE_URL = BASE + "{hh}/ALADCZ1K4opendata_{run}_{field}.grb.bz2"
 FIELDS = {"wind": "CLSWIND_SPEED", "vent": "CLPVEIND_MOD_XFU"}
+PAST_HOURS = 60   # wind before the run's start that the page gets too: it needs the last 48 h before the newest reading
 BOX = 3   # average over (2 * BOX + 1)² grid points, ~7 km: single points are too noisy
 
 
@@ -65,11 +66,28 @@ def read_run(run, stations):
     return {"run": run, "stations": {code: {"wind": tidy(wind[code], 1), "vent": tidy(vent[code], None)} for code in wind}}
 
 
+def past_wind(keep_dir, run):
+    """Return {station code: [wind for each of the PAST_HOURS before the run]}, each hour from the newest run covering it."""
+    start = dt.datetime.strptime(run, "%Y%m%d%H")
+    out = {}
+    for name in sorted(os.listdir(keep_dir)):   # oldest first, so newer runs overwrite
+        i0 = PAST_HOURS + round((dt.datetime.strptime(name[:10], "%Y%m%d%H") - start).total_seconds() / 3600)
+        if not -72 <= i0 < PAST_HOURS:
+            continue
+        with open(os.path.join(keep_dir, name)) as f:
+            for code, st in json.load(f)["stations"].items():
+                past = out.setdefault(code, [None] * PAST_HOURS)
+                for i, v in enumerate(st["wind"], i0):
+                    if 0 <= i < PAST_HOURS:
+                        past[i] = v
+    return out
+
+
 def write_outlook(raw_dir, path, stations, keep_dir):
     """Write the forecast and the fitted model for the page; the newest run is kept in raw_dir between builds.
 
     Every run the page used is also saved in keep_dir (committed), because ČHMÚ deletes them after about 3 days
-    and they are needed to check later how good the outlook was."""
+    and they are needed for the wind of the past days and to check later how good the outlook was."""
     cache = os.path.join(raw_dir, "aladin.json")
     data = None
     if os.path.exists(cache):
@@ -96,5 +114,7 @@ def write_outlook(raw_dir, path, stations, keep_dir):
     start = dt.datetime.strptime(data["run"], "%Y%m%d%H").strftime("%Y-%m-%dT%H:%M:%SZ")
     with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "outlook_model.json")) as f:
         model = json.load(f)
+    past = past_wind(keep_dir, data["run"])
+    out = {code: {**st, "past": past.get(code, [])} for code, st in data["stations"].items()}
     with open(path, "w") as f:
-        json.dump({"start": start, "model": model, "stations": data["stations"]}, f, separators=(",", ":"))
+        json.dump({"start": start, "model": model, "stations": out}, f, separators=(",", ":"))

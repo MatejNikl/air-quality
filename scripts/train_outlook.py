@@ -8,8 +8,8 @@ Run by hand (needs numpy), e.g. once a year or after changing the features:
 
 For every lead time h (1-24 hours) a linear regression predicts how far ln(value + OFFSET) will be from the page's
 usual line (typical day in build.py), from:
-    1, anomaly now (last 3 h), anomaly over the last 24 h,
-    ln(wind + 0.5) now (last 3 h), at t+h, and averaged over the last min(h, 6) hours before t+h
+    1, anomaly now (last 3 h), in the newest hour, and over the last 24 h,
+    ln(wind + 0.5) now (last 3 h), over the last 48 h, at t+h, and averaged over the last min(h, 6) hours before t+h
 All stations are pooled, using the last year of the saved months. The page applies the same formula with ČHMÚ's forecast
 wind (expectedHours in index.html): the first 6 hours are the "expected" line of the 24 h charts, and the average of the
 night hours decides between "rise", "fall" and "no clear change" in the outlook.
@@ -92,13 +92,15 @@ def mean_of(parts, need):
 
 
 def features(value, usual, wind):
-    """Return ln(value) and ln(usual) per hour, and the predictors for each lead (list of arrays n x 6)."""
+    """Return ln(value) and ln(usual) per hour, and the predictors for each lead (list of arrays n x 8)."""
     x, level, w = np.log(np.maximum(value, 0) + OFFSET), np.log(np.maximum(usual, 0) + OFFSET), np.log(wind + 0.5)
     anomaly = x - level
     a3 = mean_of([shift(anomaly, -k) for k in range(3)], 2)
+    newest = np.where(np.isfinite(anomaly), anomaly, shift(anomaly, -1))   # one of the two is there whenever a3 is
     a24 = mean_of([shift(anomaly, -k) for k in range(24)], 16)
     w3 = mean_of([shift(w, -k) for k in range(3)], 1)
-    rows = [np.column_stack([np.ones(len(x)), a3, a24, w3, shift(w, h),
+    w48 = mean_of([shift(w, -k) for k in range(48)], 29)
+    rows = [np.column_stack([np.ones(len(x)), a3, newest, a24, w3, w48, shift(w, h),
                              mean_of([shift(w, h - k) for k in range(min(h, 6))], 1)])
             for h in range(1, LEADS + 1)]
     return x, level, rows

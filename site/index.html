@@ -805,7 +805,7 @@ const mean = (a) => { const v = a.filter(x => x != null && isFinite(x)); return 
 const range0 = (n) => [...Array(n).keys()];
 
 // Forecast for the 24 hours after the newest one: how far off the usual level it is now and was over the last day, and
-// the wind. Same formula as scripts/train_outlook.py, with the forecast wind in place of the measured one.
+// the wind, also over the last two days. Same formula as scripts/train_outlook.py, with forecast instead of measured wind.
 // The 24 h charts draw the first hours of it and the outlook averages those of the night, so the two always agree.
 function expectedHours(st, c) {
   const coef = forecast?.model.coef[c], wx = forecast?.stations[st.code], h = histCache[st.code], typical = typicalCache[st.code];
@@ -814,21 +814,26 @@ function expectedHours(st, c) {
   const i0 = Math.round((t0 - Date.parse(h.start)) / HOUR), w0 = Math.round((t0 - Date.parse(forecast.start)) / HOUR);
   const vals = range0(24).map(i => h.series[c][i0 + i] ?? null), usual = usualValues(c, typical, t0, 24 + coef.length);
   const log = (v) => v == null ? null : Math.log(Math.max(v, 0) + offset);
-  const wind = (i) => wx.wind[w0 + i] == null ? null : Math.log(wx.wind[w0 + i] + 0.5);
+  const wind = (i) => {   // "past": the hours before the forecast's start, from earlier forecasts
+    const v = w0 + i < 0 ? wx.past?.at(w0 + i) : wx.wind[w0 + i];
+    return v == null ? null : Math.log(v + 0.5);
+  };
   const anomaly = (n, need) => {
     const v = range0(n).map(k => now - k).filter(i => vals[i] != null && usual[i] != null).map(i => log(vals[i]) - log(usual[i]));
     return v.length >= need ? mean(v) : null;
   };
-  const a3 = anomaly(3, 2), a24 = anomaly(24, 16), wNow = mean([wind(now), wind(now - 1), wind(now - 2)]);
-  if ([a3, a24, wNow].includes(null)) return null;
+  const a3 = anomaly(3, 2), aNew = anomaly(1, 1) ?? anomaly(2, 1), a24 = anomaly(24, 16);
+  const wNow = mean(range0(3).map(k => wind(now - k))), past = range0(48).map(k => wind(now - k)).filter(v => v != null);
+  if ([a3, aNew, a24, wNow].includes(null) || past.length < 29) return null;
+  const w48 = mean(past);
   const usualNow = mean(usual.slice(now - 2, now + 1).map(log));
   const ahead = coef.map((b, k) => {
     const i = now + k + 1, u = log(usual[i]), wAt = wind(i), wAvg = mean(range0(Math.min(k + 1, 6)).map(j => wind(i - j)));
     if (u == null || wAt == null) return null;
     return {
-      value: Math.max(0, Math.exp(u + b[0] + b[1] * a3 + b[2] * a24 + b[3] * wNow + b[4] * wAt + b[5] * wAvg) - offset),
+      value: Math.max(0, Math.exp(u + b[0] + b[1] * a3 + b[2] * aNew + b[3] * a24 + b[4] * wNow + b[5] * w48 + b[6] * wAt + b[7] * wAvg) - offset),
       // what moves it away from the current value, for the outlook's reason
-      wind: b[4] * (wAt - wNow) + b[5] * (wAvg - wNow), clock: u - usualNow, settle: a3 * (b[1] - 1), speed: wx.wind[w0 + i],
+      wind: b[6] * (wAt - wNow) + b[7] * (wAvg - wNow), clock: u - usualNow, settle: b[1] * a3 + b[2] * aNew - a3, speed: wx.wind[w0 + i],
     };
   });
   return { newest, recent: mean(vals.slice(now - 2)), speed: Math.exp(wNow) - 0.5, ahead };
