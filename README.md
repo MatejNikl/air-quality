@@ -78,7 +78,9 @@ then put its URL into `LIVE_URL` in `site/index.html`. With `LIVE_URL` empty the
   made no difference.
 - `archive/hourly/`: hourly values by month, for that. 2024 and 2025 come from ČHMÚ's verified archive
   (`scripts/import_hourly.py`), 2026 from its open data; the build adds each finished month.
-- Stations of other owners get it once enough days have been collected (20 weekdays or 10 free days).
+- For 15 stations of other owners, 2024 and 2025 (and for 7 of them also January to November 2026) come from the European
+  Environment Agency (`scripts/import_extra.py eea-hourly`). The other 12 get the typical day once enough days have been
+  collected (20 weekdays or 10 free days).
 
 ## Long-term history
 

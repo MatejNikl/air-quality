@@ -12,6 +12,9 @@ The European Environment Agency has hourly values of some of these stations for 
 yearbooks don't cover yet (needs pip install pyarrow):
   python3 scripts/import_extra.py eea 2026
 This adds the days missing in archive/daily/<station>.json (same format as build.py) and changes no others.
+It also has verified hourly values of earlier years, for the typical day:
+  python3 scripts/import_extra.py eea-hourly 2024 2025 2026
+This replaces these stations' values in archive/hourly/YYYY-MM.json.xz, in the months already saved there.
 """
 
 import argparse
@@ -19,13 +22,14 @@ import datetime as dt
 import html
 import io
 import json
+import lzma
 import os
 import re
 import sys
 import urllib.request
 import zipfile
 
-from build import COMPONENT_ORDER, EXTRA_STATIONS, LOCAL_TZ, MIN_HOURS_PER_DAY, UA
+from build import COMPONENT_ORDER, EXTRA_STATIONS, LOCAL_TZ, MIN_HOURS_PER_DAY, UA, month_hours, write_hourly_month
 
 ARCHIVE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "archive")
 # Current station code -> its code in the yearbooks, where they differ (same place, same name).
@@ -39,7 +43,7 @@ AUTOMATIC = ("A", "K")
 
 EEA_URLS = "https://eeadmz1-downloads-api-appservice.azurewebsites.net/ParquetFile/urls"
 EEA_POLLUTANTS = ["PM10", "PM2.5", "NO2", "O3", "SO2", "CO"]
-EEA_UNVERIFIED = 1   # the data set with the current year
+EEA_UNVERIFIED, EEA_VERIFIED = 1, 2   # the data set with the current year, and the one with the years before
 
 
 def extra_codes():
@@ -133,7 +137,8 @@ def import_yearbooks(paths):
           file=sys.stderr)
 
 
-def import_eea(year):
+def eea_series(dataset):
+    """Yield (station, component, {hour datetime UTC: value}); a pair can come more than once (other instruments)."""
     import pyarrow.parquet as pq
 
     def fetch(url, body=None):
@@ -141,24 +146,29 @@ def import_eea(year):
         with urllib.request.urlopen(urllib.request.Request(url, body, headers), timeout=120) as r:
             return r.read()
 
-    query = {"countries": ["CZ"], "cities": [], "pollutants": EEA_POLLUTANTS, "dataset": EEA_UNVERIFIED, "source": "API"}
-    urls = fetch(EEA_URLS, json.dumps(query).encode()).decode("utf-8-sig").split()
+    query = {"countries": ["CZ"], "cities": [], "pollutants": EEA_POLLUTANTS, "dataset": dataset, "source": "API"}
     codes = set(extra_codes())
-    added = {}
-    for url in urls:
+    for url in fetch(EEA_URLS, json.dumps(query).encode()).decode("utf-8-sig").split():
         m = re.search(r"/SPO\.CZ_(\w{4})\w_(\w+)_\d+\.parquet$", url)
         if not m or m[1] not in codes or m[2] not in COMPONENT_ORDER:
             continue
-        code, comp = m.groups()
-        by_day = {}
+        by_hour = {}
         for r in pq.read_table(io.BytesIO(fetch(url))).to_pylist():
-            if r["Validity"] <= 0:
+            if r["Validity"] <= 0 or r["AggType"] != "hour":   # manual samplers have daily values
                 continue
-            if r["Unit"] != "ug.m-3" or r["AggType"] != "hour":
-                raise ValueError(f"{url}: unexpected {r['Unit']}, {r['AggType']}")
+            factor = {"ug.m-3": 1, "mg.m-3": 1000}[r["Unit"]]
             # hours are labelled by their start, in Central European Time without daylight saving
             start = r["Start"].replace(tzinfo=dt.timezone(dt.timedelta(hours=1)))
-            by_day.setdefault(start.astimezone(LOCAL_TZ).date(), []).append(float(r["Value"]))
+            by_hour[start.astimezone(dt.timezone.utc)] = float(r["Value"]) * factor
+        yield m[1], m[2], by_hour
+
+
+def import_eea(year):
+    added = {}
+    for code, comp, by_hour in eea_series(EEA_UNVERIFIED):
+        by_day = {}
+        for hour, value in by_hour.items():
+            by_day.setdefault(hour.astimezone(LOCAL_TZ).date(), []).append(value)
         path = os.path.join(ARCHIVE, "daily", f"{code}.json")
         with open(path) as f:
             data = json.load(f)
@@ -172,16 +182,36 @@ def import_eea(year):
         print(f"{code} {comp}: {n} days added", file=sys.stderr)
 
 
+def import_eea_hourly(years):
+    found = {}
+    for dataset in (EEA_UNVERIFIED, EEA_VERIFIED):   # verified values replace the others
+        for code, comp, by_hour in eea_series(dataset):
+            found.setdefault((code, comp), {}).update((h, v) for h, v in by_hour.items() if h.year in years)
+    folder = os.path.join(ARCHIVE, "hourly")
+    for name in sorted(os.listdir(folder)):
+        if int(name[:4]) not in years:
+            continue
+        hours = month_hours(dt.date.fromisoformat(name[:7] + "-01"))
+        with lzma.open(os.path.join(folder, name), "rt") as f:
+            data = {(code, comp): dict(zip(hours, values)) for code, comps in json.load(f).items() for comp, values in comps.items()}
+        new = {key: by_hour for key, by_hour in found.items() if any(h in by_hour for h in hours)}
+        write_hourly_month(folder, hours, {**data, **new})
+        print(f"{name[:7]}: {len(new)} series", file=sys.stderr)
+
+
 def main():
     ap = argparse.ArgumentParser()
     sub = ap.add_subparsers(dest="source", required=True)
     sub.add_parser("yearbooks").add_argument("zips", nargs="+")
     sub.add_parser("eea").add_argument("year", type=int)
+    sub.add_parser("eea-hourly").add_argument("years", nargs="+", type=int)
     args = ap.parse_args()
     if args.source == "yearbooks":
         import_yearbooks(args.zips)
-    else:
+    elif args.source == "eea":
         import_eea(args.year)
+    else:
+        import_eea_hourly(args.years)
 
 
 if __name__ == "__main__":
