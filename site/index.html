@@ -1274,7 +1274,7 @@ function chartSVG(c, vals, t0, opt = {}) {
     if (!isTick) continue;
     const xx = xb(i).toFixed(1);
     g += `<line x1="${xx}" x2="${xx}" y1="${T}" y2="${H - B}" stroke="var(--grid)"/>`;
-    g += `<text x="${xx}" y="${H - 6}" text-anchor="middle">${hh === 0 ? fmtDay.format(tm) : hh + ":00"}</text>`;
+    g += `<text x="${xx}" y="${H - 6}" text-anchor="${opt.usual && !i ? "start" : "middle"}">${hh === 0 ? fmtDay.format(tm) : hh + ":00"}</text>`;
   }
   g = bandsSVG(c, max, y, L, W, R) + g;
   const lastI = vals.findLastIndex(v => v != null), last = vals[lastI];
@@ -1289,7 +1289,7 @@ function chartSVG(c, vals, t0, opt = {}) {
   const tips = vals.map((v, i) => {
     if (daily) return fmtDate.format(new Date(t0 + i * DAY)) + ": " + num(v) + (opt.lo[i] != null ? " (" + num(opt.lo[i]) + "–" + num(opt.hi[i]) + ")" : "");
     const tm = new Date(t0 + i * HOUR);
-    if (opt.usual) return hourLabel(tm) + ": " + [i < measured && num(v), usual[i] != null && t("usually") + " " + num(usual[i])].filter(Boolean).join(", ");
+    if (opt.usual) return fmtHour.format(tm) + "–" + (Number(fmtHour.format(tm)) + 1) + " h: " + [i < measured && num(v), usual[i] != null && t("usually") + " " + num(usual[i])].filter(Boolean).join(", ");
     return fmtDay.format(tm) + " " + hourLabel(tm) + ": " + num(v) + (opt.raw ? " (" + t("raw") + " " + num(opt.raw[i]) + ")" : "");
   });
   return `<div class="chart" id="chart-${c}"><h3>${NAMES[c]}${opt.raw ? ' <span class="small">' + t(opt.usual ? "avg3h" : "smoothed") + "</span>" : ""} <span data-readout>${last != null ? t("last") + " " + num(last) + (usual[lastI] != null ? ", " + t("usually") + " " + num(usual[lastI]) : "") : t("noDataShort")}</span></h3>` +
