@@ -188,7 +188,7 @@ const I18N = {
     otherNote: " Pollutants this station doesn't measure come from the nearest station that does, if close enough (named in blue, also under its chart).", historyH: "History", r3m: "3 m", r1y: "1 y", rAll: "All",
     communityH: "Community sensors nearby", communitySub: "· live, approximate", thSensor: "Sensor", thPmNow: "PM2.5 now", th1h: "1 h avg",
     avgAge: (m) => m < 60 ? m + " min old" : Math.round(m / 60) + " h old",
-    footer: 'Hourly averages, unverified operational data, converted for this page. Source: <a href="https://opendata.chmi.cz/air_quality/">ČHMÚ open data</a>; for stations of other owners (named with the station) <a href="' + WEB_TABLE + '">ČHMÚ\'s website</a>. Both <a href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a>. For some of them, daily averages from January to mid-December 2026 come from the <a href="https://www.eea.europa.eu/en/datahub/datahubitem-view/778ef9f5-6293-4846-badd-56a29c70880d">European Environment Agency</a>. ' +
+    footer: 'Hourly averages, unverified operational data, converted for this page. Source: <a href="https://opendata.chmi.cz/air_quality/">ČHMÚ open data</a>; for stations of other owners (named with the station) <a href="' + WEB_TABLE + '">ČHMÚ\'s website</a>. Both <a href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a>. For some of them, daily averages from January to mid-December 2026 come from the <a href="https://www.eea.europa.eu/en/datahub/datahubitem-view/778ef9f5-6293-4846-badd-56a29c70880d">European Environment Agency</a>. The estimates of the next hours also use <a href="https://open-meteo.com/">weather data by Open-Meteo.com</a> (CC BY 4.0). ' +
       'Times are local. Values in µg/m³. Community sensors: <a href="https://sensor.community">sensor.community</a> (ODbL), low-cost devices, useful for spotting changes rather than exact values. ' +
       '<a href="https://github.com/MatejNikl/air-quality">Source code</a>.',
     lv0: "Good", lv1: "Fair", lv2: "Moderate", lv3: "Poor", lv4: "Very poor", lv5: "Extremely poor",
@@ -219,7 +219,7 @@ const I18N = {
     noHistory: "No history.", noDaily: "No daily history for this station yet.", noLong: "No long-term history for this station.",
     usualNote: "The usual value is the average for that hour on weekdays, or on weekends and holidays, without the most extreme days: from the last 2 months and, where available, the same season of the past 2 years.",
     missingUsual: (names) => " Not enough data for it yet: " + names + ".",
-    expectedNote: "Expected: our estimate for the next hours, from the current values, the usual level and the forecast wind. It is often off, more so with each hour.",
+    expectedNote: "Expected: our estimate for the next hours, from the current values, the usual level and the weather forecast. It is often off, more so with each hour.",
     measured: "measured", expected: "expected", usual: "usual at that hour", usually: "usually",
     dailyNote: "Daily averages; the shaded area spans each day's lowest to highest hour. Colour bands are for hourly values, so treat them as a rough guide here.",
     longNote: (year) => "Line: monthly averages (" + (year ? "verified ČHMÚ data up to " + year + ", then live data" : "live data, not verified yet") + "); the shaded area spans the lowest to highest daily average of each month; " +
@@ -233,6 +233,7 @@ const I18N = {
     outRise: (c, v, strong) => `${c} ${strong ? "should" : "may"} rise to around ${v}`,
     outStay: (c) => c + ": no clear change expected",
     whyWind: (a, b, up) => `the wind should ${up ? "pick up" : "weaken"} (${a} → ${b} m/s)`,
+    whyMixing: (up) => `the air should mix ${up ? "better" : "less"}`,
     whyClock: (up) => `levels here are usually ${up ? "higher" : "lower"} at that time than now`,
     whyUsual: (up) => `it is unusually ${up ? "low" : "high"} for this hour, which rarely lasts`,
     vent0: "poor", vent1: "slightly poor", vent2: "good", vent3: "very good",
@@ -252,7 +253,7 @@ const I18N = {
     otherNote: " Látky, které tato stanice neměří, se berou z nejbližší stanice, která je měří, pokud je dost blízko; její název je uveden modře (i pod grafem).", historyH: "Historie", r3m: "3 měs.", r1y: "1 rok", rAll: "Vše",
     communityH: "Komunitní senzory poblíž", communitySub: "· živě, orientačně", thSensor: "Senzor", thPmNow: "PM2.5 teď", th1h: "Průměr 1 h",
     avgAge: (m) => "stáří " + (m < 60 ? m + " min" : Math.round(m / 60) + " h"),
-    footer: 'Hodinové průměry, neověřená operativní data, převedená pro tuto stránku. Zdroj: <a href="https://opendata.chmi.cz/air_quality/">otevřená data ČHMÚ</a>; u stanic jiných vlastníků (uvedených u stanice) <a href="' + WEB_TABLE + '">web ČHMÚ</a>. Obojí <a href="https://creativecommons.org/licenses/by/4.0/deed.cs">CC BY 4.0</a>. U některých z nich denní průměry od ledna do poloviny prosince 2026 pocházejí od <a href="https://www.eea.europa.eu/en/datahub/datahubitem-view/778ef9f5-6293-4846-badd-56a29c70880d">Evropské agentury pro životní prostředí</a>. ' +
+    footer: 'Hodinové průměry, neověřená operativní data, převedená pro tuto stránku. Zdroj: <a href="https://opendata.chmi.cz/air_quality/">otevřená data ČHMÚ</a>; u stanic jiných vlastníků (uvedených u stanice) <a href="' + WEB_TABLE + '">web ČHMÚ</a>. Obojí <a href="https://creativecommons.org/licenses/by/4.0/deed.cs">CC BY 4.0</a>. U některých z nich denní průměry od ledna do poloviny prosince 2026 pocházejí od <a href="https://www.eea.europa.eu/en/datahub/datahubitem-view/778ef9f5-6293-4846-badd-56a29c70880d">Evropské agentury pro životní prostředí</a>. Odhady na další hodiny využívají i <a href="https://open-meteo.com/">data o počasí z Open-Meteo.com</a> (CC BY 4.0). ' +
       'Časy jsou místní. Hodnoty v µg/m³. Komunitní senzory: <a href="https://sensor.community">sensor.community</a> (ODbL), levná čidla, vhodná spíš pro zachycení změn než přesných hodnot. ' +
       '<a href="https://github.com/MatejNikl/air-quality">Zdrojový kód</a>.',
     lv0: "Velmi dobrá", lv1: "Dobrá", lv2: "Přijatelná", lv3: "Špatná", lv4: "Velmi špatná", lv5: "Extrémně špatná",
@@ -283,7 +284,7 @@ const I18N = {
     noHistory: "Žádná historie.", noDaily: "Pro tuto stanici zatím nejsou denní data.", noLong: "Pro tuto stanici není dlouhodobá historie.",
     usualNote: "Obvyklá hodnota je průměr pro danou hodinu v pracovní dny, nebo o víkendech a svátcích, bez nejextrémnějších dnů: za poslední 2 měsíce a, pokud jsou data, i za stejné roční období posledních 2 let.",
     missingUsual: (names) => " Zatím pro ni není dost dat: " + names + ".",
-    expectedNote: "Očekáváno: náš odhad na další hodiny podle aktuálních hodnot, obvyklé úrovně a předpovědi větru. Často se mýlí, s každou další hodinou víc.",
+    expectedNote: "Očekáváno: náš odhad na další hodiny podle aktuálních hodnot, obvyklé úrovně a předpovědi počasí. Často se mýlí, s každou další hodinou víc.",
     measured: "naměřeno", expected: "očekáváno", usual: "obvykle v tu hodinu", usually: "obvykle",
     dailyNote: "Denní průměry; stínovaná oblast ukazuje rozpětí od nejnižší po nejvyšší hodinu dne. Barevná pásma platí pro hodinové hodnoty, zde jsou jen orientační.",
     longNote: (year) => "Čára: měsíční průměry (" + (year ? "do roku " + year + " ověřená data ČHMÚ, potom živá data" : "živá, zatím neověřená data") + "); stínovaná oblast ukazuje rozpětí od nejnižšího po nejvyšší denní průměr v měsíci; " +
@@ -296,6 +297,7 @@ const I18N = {
     outRise: (c, v, strong) => `${c} ${strong ? "nejspíš" : "možná"} stoupne zhruba na ${v}`,
     outStay: (c) => c + ": výraznou změnu nečekáme",
     whyWind: (a, b, up) => `vítr má ${up ? "zesílit" : "zeslábnout"} (${a} → ${b} m/s)`,
+    whyMixing: (up) => `vzduch se má promíchávat ${up ? "lépe" : "hůře"}`,
     whyClock: (up) => `v tu dobu tu bývají hodnoty ${up ? "vyšší" : "nižší"} než teď`,
     whyUsual: (up) => `hodnota je na tuto hodinu nezvykle ${up ? "nízká" : "vysoká"}, což obvykle nevydrží`,
     vent0: "nepříznivé", vent1: "mírně nepříznivé", vent2: "dobré", vent3: "velmi dobré",
@@ -848,39 +850,77 @@ function renderLatest(st) {
 const mean = (a) => { const v = a.filter(x => x != null && isFinite(x)); return v.length ? v.reduce((p, q) => p + q, 0) / v.length : null; };
 const range0 = (n) => [...Array(n).keys()];
 
+// 0 with the sun more than 10° above the horizon, 1 from 5° below it, in between linear; for the middle of the hour ts
+function darkness(st, ts) {
+  const rad = Math.PI / 180, d = new Date(ts), day = Math.floor((ts - Date.UTC(d.getUTCFullYear(), 0)) / DAY);
+  const tilt = -23.44 * rad * Math.cos(2 * Math.PI * (day + 10) / 365), turn = (d.getUTCHours() + 0.5 + st.lon / 15 - 12) * 15 * rad;
+  const height = Math.asin(Math.sin(st.lat * rad) * Math.sin(tilt) + Math.cos(st.lat * rad) * Math.cos(tilt) * Math.cos(turn)) / rad;
+  return Math.min(1, Math.max(0, (10 - height) / 15));
+}
+
 // Forecast for the 24 hours after the newest one: how far off the usual level it is now and was over the last day, and
-// the wind, also over the last two days. Same formula as scripts/train_outlook.py, with forecast instead of measured wind.
+// the wind, also over the last two days; then how well the air mixes, darkness, the time of day and, for PM, how far off
+// the usual level the stations nearby and the station's other pollutants are. Hours without a mixing forecast use weights
+// fitted without these further inputs. Same formula as scripts/train_outlook.py, with forecast instead of measured wind.
 // The 24 h charts draw the first hours of it and the outlook averages those of the night, so the two always agree.
+const OUTLOOK_COMPS = ["NO2", "NOx", "PM2_5", "PM10"];   // in the order of the weights
 function expectedHours(st, c) {
   const coef = model?.coef[c], wx = loaded("forecast", st.code), h = loaded("history", st.code), typical = loaded("typical", st.code);
   if (!coef || !wx || !h?.series[c] || !typical?.series[c]) return null;
   const { offset } = model, newest = newestHour(), now = 23, t0 = newest - now * HOUR;   // hour 0 is a day back
-  const i0 = Math.round((t0 - Date.parse(h.start)) / HOUR), w0 = Math.round((t0 - Date.parse(wx.start)) / HOUR);
-  const vals = range0(24).map(i => h.series[c][i0 + i] ?? null), usual = usualValues(c, typical, t0, 24 + coef.length);
-  const log = (v) => v == null ? null : Math.log(Math.max(v, 0) + offset);
-  const wind = (i) => {   // "past": the hours before the forecast's start, from earlier forecasts
-    const v = w0 + i < 0 ? wx.past?.at(w0 + i) : wx.wind[w0 + i];
-    return v == null ? null : Math.log(v + 0.5);
-  };
-  const anomaly = (n, need) => {
-    const v = range0(n).map(k => now - k).filter(i => vals[i] != null && usual[i] != null).map(i => log(vals[i]) - log(usual[i]));
-    return v.length >= need ? mean(v) : null;
-  };
-  const a3 = anomaly(3, 2), aNew = anomaly(1, 1) ?? anomaly(2, 1), a24 = anomaly(24, 16);
-  const wNow = mean(range0(3).map(k => wind(now - k))), past = range0(48).map(k => wind(now - k)).filter(v => v != null);
-  if ([a3, aNew, a24, wNow].includes(null) || past.length < 29) return null;
-  const w48 = mean(past);
-  const usualNow = mean(usual.slice(now - 2, now + 1).map(log));
-  const ahead = coef.map((b, k) => {
-    const i = now + k + 1, u = log(usual[i]), wAt = wind(i), wAvg = mean(range0(Math.min(k + 1, 6)).map(j => wind(i - j)));
+  const hoursTo = (start) => Math.round((t0 - Date.parse(start)) / HOUR);
+  const i0 = hoursTo(h.start), w0 = hoursTo(wx.start), m0 = wx.mix && hoursTo(wx.mix.start);
+  const valuesOf = (c) => range0(24).map(i => h.series[c]?.[i0 + i] ?? null);
+  const vals = valuesOf(c), usual = usualValues(c, typical, t0, 24 + coef.length);
+  const log = (v, add) => v == null ? null : Math.log(Math.max(v, 0) + add);
+  const wind = (i) => log(w0 + i < 0 ? wx.past?.at(w0 + i) : wx.wind[w0 + i], 0.5);   // "past": the hours before the forecast's start, from earlier forecasts
+  const mix = (i) => log(wx.mix?.values[m0 + i], 50);
+  // mean over n hours up to hour i, if there are enough of them
+  const meanOver = (f, i, n, need = 1) => { const v = range0(n).map(k => f(i - k)).filter(x => x != null); return v.length >= need ? mean(v) : null; };
+  const offUsual = (v, u) => v == null || u == null ? null : log(v, offset) - log(u, offset);
+  const off = (i) => offUsual(vals[i], usual[i]);
+
+  const a3 = meanOver(off, now, 3, 2), aNew = off(now) ?? off(now - 1), a24 = meanOver(off, now, 24, 16);
+  const w3 = meanOver(wind, now, 3), w48 = meanOver(wind, now, 48, 29);
+  if ([a3, aNew, a24, w3, w48].includes(null)) return null;
+  const m3 = meanOver(mix, now, 3), m24 = meanOver(mix, now, 24, 16);
+  const others = [];
+  if (wx.near?.[c]) {
+    const near = Object.entries(wx.near[c]).map(([code, line]) => {
+      const l = latest[code]?.[c], ts = l && Date.parse(l.t);
+      return ts >= newest - HOUR ? offUsual(l.v, line[(ts - Date.parse(wx.near.start)) / HOUR]) : null;
+    });
+    others.push(mean(near) ?? a3);
+    for (const o of OUTLOOK_COMPS) if (o !== c) {
+      const v = valuesOf(o), u = usualValues(o, typical, t0, 24);
+      others.push(meanOver(i => offUsual(v[i], u[i]), now, 3) ?? a3);
+    }
+  }
+  const dot = (b, x) => x.reduce((sum, v, i) => sum + b[i] * v, 0);
+  const waves = (i) => { const a = 2 * Math.PI * Number(fmtHour.format(new Date(t0 + i * HOUR))) / 24; return [Math.sin(a), Math.cos(a), Math.sin(2 * a), Math.cos(2 * a)]; };
+  const usualNow = mean(usual.slice(now - 2, now + 1).map(u => log(u, offset)));
+  const ahead = coef.map((basic, k) => {
+    const i = now + k + 1, span = Math.min(k + 1, 6), u = log(usual[i], offset), wAt = wind(i), mAt = mix(i);
     if (u == null || wAt == null) return null;
-    return {
-      value: Math.max(0, Math.exp(u + b[0] + b[1] * a3 + b[2] * aNew + b[3] * a24 + b[4] * wNow + b[5] * w48 + b[6] * wAt + b[7] * wAvg) - offset),
-      // what moves it away from the current value, for the outlook's reason
-      wind: b[6] * (wAt - wNow) + b[7] * (wAvg - wNow), clock: u - usualNow, settle: b[1] * a3 + b[2] * aNew - a3, speed: wx.wind[w0 + i],
-    };
+    const x = [1, a3, aNew, a24, w3, w48, wAt, meanOver(wind, i, span)], full = model.full?.[c]?.[k];
+    let b = basic, dark = 0;
+    if (full && ![m3, m24, mAt].includes(null)) {
+      dark = darkness(st, t0 + i * HOUR);
+      x.push(m3, m24, mAt, meanOver(mix, i, span), dark, dark * mAt, dark * wAt, ...waves(i), ...others);
+      if (x.length === full.length) b = full;
+    }
+    if (b === basic) x.length = basic.length;
+    // what moves it away from the current value, for the outlook's reason
+    let air = b[6] * (wAt - w3) + b[7] * (x[7] - w3), clock = u - usualNow, settle = b[1] * a3 + b[2] * aNew - a3;
+    if (b === full) {
+      const timeOfDay = (i, dark) => dark * (b[12] + b[13] * m3 + b[14] * w3) + dot(b.slice(15), waves(i));
+      air += b[10] * (mAt - m3) + b[11] * (x[11] - m3) + dark * (b[13] * (mAt - m3) + b[14] * (wAt - w3));
+      clock += timeOfDay(i, dark) - timeOfDay(now, darkness(st, newest));
+      settle += dot(b.slice(19), others);
+    }
+    return { value: Math.max(0, Math.exp(u + dot(b, x)) - offset), air, clock, settle, speed: wx.wind[w0 + i] };
   });
-  return { newest, recent: mean(vals.slice(now - 2)), speed: Math.exp(wNow) - 0.5, ahead };
+  return { newest, recent: mean(vals.slice(now - 2)), speed: Math.exp(w3) - 0.5, ahead };
 }
 
 // Expected average of the coming night (22-06, or what is left of it) against the last 3 hours.
@@ -892,7 +932,8 @@ function outlookFor(src, c, night) {
   const dir = Math.abs(value - e.recent) > Math.max(model.minChange[c], 0.25 * e.recent) ? Math.sign(value - e.recent) : 0;
   // the reason is whatever pushes hardest in the predicted direction
   const why = [
-    [avgOf("wind"), () => t("whyWind", num(e.speed), num(speed), speed > e.speed)],
+    // more wind should mean less pollution; when it doesn't fit, it is the mixing
+    [avgOf("air"), () => dir * (e.speed - speed) > 0.5 ? t("whyWind", num(e.speed), num(speed), dir < 0) : t("whyMixing", dir < 0)],
     [avgOf("clock"), () => t("whyClock", dir > 0)],
     [avgOf("settle"), () => t("whyUsual", dir > 0)],
   ].sort((p, q) => dir * (q[0] - p[0]))[0];

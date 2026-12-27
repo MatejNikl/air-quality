@@ -49,14 +49,21 @@ then put its URL into `LIVE_URL` in `site/index.html`. With `LIVE_URL` empty the
 - `scripts/aladin.py` reads the wind and ventilation index forecast (72 hours) at each station from ČHMÚ's ALADIN
   weather model, <https://opendata.chmi.cz/meteorology/weather/nwp_aladin/CZ_1km/>, during the hourly build. It needs
   `pip install eccodes numpy`; without them the page is built without the outlook.
+- `scripts/openmeteo.py` reads how well the air mixes (height of the mixed layer × wind at 80 m) from
+  [Open-Meteo](https://open-meteo.com/) (CC BY 4.0, free for non-commercial use), once per ALADIN run. The page itself never
+  asks Open-Meteo. If it fails, the last forecast is used, and after 3 days the page does without.
 - `scripts/train_outlook.py` fits a small regression (`scripts/outlook_model.json`) that predicts NO₂, NOₓ and PM for the
-  next 24 hours from recent readings, the usual level (see Typical day) and the wind, also over the last two days. The outlook averages the coming night's
+  next 24 hours from recent readings, the usual level (see Typical day), the wind, also over the last two days, the mixing,
+  darkness and the time of day; for PM also from up to 8 stations nearby and the station's other pollutants. A second, simpler
+  set of weights works without the inputs added last (from the mixing on). `scripts/outlook.py` writes what the page needs. The outlook averages the coming night's
   hours for NO₂ and PM2.5 (or PM10) and compares them with the last 3 hours; the 24 h charts draw the first 6 hours.
 - Checked on December 2025 to November 2026, on weeks left out of the fit and with *measured* wind: "rise / fall / no clear
-  change" was right 73–78 % of the time for NO₂ (always saying "no change": 53–64 %) and 60–63 % for PM2.5 (45–60 %).
-  With forecast wind it will be somewhat worse.
+  change" was right 76–79 % of the time for NO₂ (always saying "no change": 53–64 %) and 63–67 % for PM2.5 (45–60 %).
+  With forecast wind it will be somewhat worse. Compared with the simpler weights, both with forecast wind, the average
+  error 3 to 12 hours ahead was 3–5 % lower.
 - `archive/forecast/`: every ALADIN run the page used (kept only by us; ČHMÚ deletes them after about 3 days). The
   build takes the wind of the last two days from them, and they allow comparing the outlooks with what was then measured.
+  `archive/mixing/`: the same for Open-Meteo's mixing.
 - Ventilation classes (1700 / 2800 / 8600 m²/s) are ČHMÚ's, valid since 2025.
 
 ## Typical day
@@ -64,7 +71,7 @@ then put its URL into `LIVE_URL` in `site/index.html`. With `LIVE_URL` empty the
 - The 24 h charts show, as a dashed line, what is usual at each hour and in the next 6: the average for that hour on
   weekdays, or on weekends and Czech public holidays, without the highest and lowest tenth of values. `scripts/build.py` computes it into `data/typical/`.
 - For NO₂, NOₓ and PM, a dotted line shows what we expect in those 6 hours (see Outlook). On weeks left out of the fit and with *measured* wind,
-  its error was 43–55 % of the usual line's 1 hour ahead and 73–77 % 6 hours ahead. For O₃ it hardly helped.
+  its error was 43–52 % of the usual line's 1 hour ahead and 69–74 % 6 hours ahead. For O₃ it hardly helped.
 - The usual level uses the last 61 days plus 46 days either side of today's date in each of the two years before. Tested on Prague
   stations by predicting each following week from January 2025 to December 2026, this beat the last 1, 2, 3, 6 or 12
   months alone (error 6–20 % lower than with the last 3 months). Separate lines for Saturday and Sunday, or for Friday,

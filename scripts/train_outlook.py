@@ -2,14 +2,18 @@
 """Fit the model behind the page's forecasts and write scripts/outlook_model.json.
 
 Run by hand (needs numpy), e.g. once a year or after changing the features:
-    python3 scripts/train_outlook.py --wind wind-year --meta-day 20261220
+    python3 scripts/train_outlook.py --wind wind-year --mixing mixing-year.csv --meta-day 20261220
 
---wind  folder for ČHMÚ's measured 10-minute wind, downloaded here if missing
+--wind    folder for ČHMÚ's measured 10-minute wind, downloaded here if missing
+--mixing  file for a year of Open-Meteo's archived forecasts at the wind stations, downloaded here if missing
 
 For every lead time h (1-24 hours) a linear regression predicts how far ln(value + OFFSET) will be from the page's
 usual line (typical day in build.py), from:
     1, anomaly now (last 3 h), in the newest hour, and over the last 24 h,
     ln(wind + 0.5) now (last 3 h), over the last 48 h, at t+h, and averaged over the last min(h, 6) hours before t+h
+These weights are "coef" in the model. "full" adds further inputs behind them (see more_features): how well the air mixes,
+darkness, the time of day and, for PM, the stations nearby and the station's other pollutants. The page uses "coef" when
+Open-Meteo's forecast is missing.
 All stations are pooled, using the last year of the saved months. The page applies the same formula with ČHMÚ's forecast
 wind (expectedHours in index.html): the first 6 hours are the "expected" line of the 24 h charts, and the average of the
 night hours decides between "rise", "fall" and "no clear change" in the outlook.
@@ -17,6 +21,7 @@ night hours decides between "rise", "fall" and "no clear change" in the outlook.
 
 import argparse
 import concurrent.futures
+import csv
 import json
 import lzma
 import os
@@ -24,12 +29,15 @@ import os
 import numpy as np
 
 import build
+import openmeteo
+import outlook
 
 WIND_URL = "https://opendata.chmi.cz/meteorology/climate/recent/data/10min/"
 WIND_META_URL = "https://opendata.chmi.cz/meteorology/climate/recent/metadata/meta1-{day}.json"
 WIND_STATIONS = ["11414", "11450", "11502", "11518", "11519", "11520", "11546", "11567", "11603",
                  "11652", "11698", "11710", "11723", "11782"]
 MAX_WIND_KM = 30
+MIXING_URL = "https://historical-forecast-api.open-meteo.com/v1/forecast"
 OFFSET, LEADS = 2, 24
 # A change counts only if it is at least this many µg/m³ and 25 % of the current value.
 MIN_CHANGE = {"NO2": 5, "PM2_5": 3, "PM10": 5}
@@ -72,6 +80,28 @@ def load_wind(folder, t0, n):
     return out
 
 
+def load_mixing(path, place, t0, n):
+    """Hourly mixing (m²/s) per synoptic station, from Open-Meteo's archived forecasts."""
+    if not os.path.exists(path):
+        body = build.fetch(openmeteo.query(MIXING_URL, [place[s] for s in WIND_STATIONS], format="csv",
+                                           start_date=str(t0)[:10], end_date=str(t0 + (n - 1) * HOUR)[:10]))
+        with open(path, "wb") as f:
+            f.write(body)
+    out = {s: np.full(n, np.nan) for s in WIND_STATIONS}
+    with open(path, encoding="utf-8-sig") as f:
+        header = None
+        for row in csv.reader(f):   # a table of the places comes first, then the hours
+            if row and row[0] == "location_id":
+                header = [name.split(" (")[0] for name in row]
+            elif row and "time" in header:
+                r = dict(zip(header, row))
+                i = int((np.datetime64(r["time"], "h") - t0) / HOUR)
+                if 0 <= i < n:
+                    out[WIND_STATIONS[int(r["location_id"])]][i] = openmeteo.mixing(
+                        *(float(r[name] or "nan") for name in openmeteo.FIELDS))
+    return out
+
+
 def shift(x, k):
     """x moved k hours back in time (k > 0: the value k hours later)."""
     out = np.full(len(x), np.nan)
@@ -104,6 +134,32 @@ def features(value, usual, wind):
                              mean_of([shift(w, h - k) for k in range(min(h, 6))], 1)])
             for h in range(1, LEADS + 1)]
     return x, level, rows
+
+
+def darkness(lat, lon, t0, n):
+    """0 with the sun more than 10° above the horizon, 1 from 5° below it, in between linear; at the middle of each hour."""
+    t = t0 + np.arange(n) * HOUR
+    day = (t.astype("datetime64[D]") - t.astype("datetime64[Y]")).astype(int)
+    tilt = np.radians(-23.44 * np.cos(2 * np.pi * (day + 10) / 365))
+    turn, lat = np.radians((t.astype(int) % 24 + 0.5 + lon / 15 - 12) * 15), np.radians(lat)
+    height = np.degrees(np.arcsin(np.sin(lat) * np.sin(tilt) + np.cos(lat) * np.cos(tilt) * np.cos(turn)))
+    return np.clip((10 - height) / 15, 0, 1)
+
+
+def more_features(wind, mixing, dark, hour, others):
+    """The further predictors for each lead: ln(mixing + 50) now (last 3 h), over the last 24 h, at t+h and averaged over
+    the last min(h, 6) hours before t+h; darkness at t+h, alone and times the mixing and wind then; the local hour of t+h
+    as two waves; and "others", which don't depend on the lead."""
+    w, m = np.log(wind + 0.5), np.log(mixing + 50)
+    m3 = mean_of([shift(m, -k) for k in range(3)], 1)
+    m24 = mean_of([shift(m, -k) for k in range(24)], 16)
+    rows = []
+    for h in range(1, LEADS + 1):
+        d, angle = shift(dark, h), 2 * np.pi * shift(hour.astype(float), h) / 24
+        rows.append(np.column_stack([m3, m24, shift(m, h), mean_of([shift(m, h - k) for k in range(min(h, 6))], 1),
+                                     d, d * shift(m, h), d * shift(w, h),
+                                     np.sin(angle), np.cos(angle), np.sin(2 * angle), np.cos(2 * angle), *others]))
+    return rows
 
 
 def fit(xs, ys):
@@ -184,6 +240,7 @@ def main():
     here = os.path.dirname(os.path.abspath(__file__))
     ap = argparse.ArgumentParser()
     ap.add_argument("--wind", required=True)
+    ap.add_argument("--mixing", required=True)
     ap.add_argument("--meta-day", required=True, help="YYYYMMDD of a recent day, for wind station positions")
     ap.add_argument("--hourly", default=os.path.join(here, "..", "archive", "hourly"))
     args = ap.parse_args()
@@ -206,31 +263,51 @@ def main():
         if d <= MAX_WIND_KM:
             near[st["code"]] = s
 
+    mixing = load_mixing(args.mixing, place, t0 + start * HOUR, n - start)
+
     fold = np.arange(n - start) // 168 % 5   # whole weeks are held out together
-    model = {"offset": OFFSET, "minChange": MIN_CHANGE, "coef": {}}
+    where = {st["code"]: st for st in stations}
+    data = {comp: {} for comp in EXPECTED}
+    for (code, comp), v in air.items():
+        if code in near and np.isfinite(v[start:]).sum() >= (n - start) / 2:
+            usual = usual_line(v, days, hours, free, days[start])[start:]
+            data[comp][code] = (v[start:], usual, *features(v[start:], usual, wind[near[code]]))
+
+    model = {"offset": OFFSET, "minChange": MIN_CHANGE, "coef": {}, "full": {}}
     for comp in EXPECTED:
-        data = []
-        for (code, c), v in air.items():
-            if c == comp and code in near and np.isfinite(v[start:]).sum() >= (n - start) / 2:
-                usual = usual_line(v, days, hours, free, days[start])[start:]
-                data.append((v[start:], usual, *features(v[start:], usual, wind[near[code]])))
-        coef, report, predicted = [], [], np.full((len(data), LEADS, n - start), np.nan)
-        for h in range(1, LEADS + 1):
-            xs, ys = [d[4][h - 1] for d in data], [shift(d[2] - d[3], h) for d in data]
-            coef.append(fit(xs, ys).round(3).tolist())
-            # the checks use weeks the fit has not seen
-            held = np.array([fit([x[fold != f] for x in xs], [y[fold != f] for y in ys]) for f in range(5)])[fold]
-            ratio = []
-            for i, ((v, usual, _, level, _), x) in enumerate(zip(data, xs)):
-                p = predicted[i, h - 1] = np.exp((x * held).sum(1) + shift(level, h)) - OFFSET
-                u, o = shift(usual, h), shift(v, h)
-                ok = np.isfinite(p) & np.isfinite(o)
-                ratio.append(np.abs(p - o)[ok].mean() / np.abs(u - o)[ok].mean())
-            report.append(f"{np.mean(ratio):.0%}")
-        model["coef"][comp] = coef
-        print(f"{comp} {len(data)} stations, error against the usual line 1-{LEADS} h ahead: {' '.join(report)}")
-        if comp in MIN_CHANGE:
-            check_night(comp, data, predicted, hours[start:])
+        full = {}
+        for code, (v, usual, _, _, rows) in data[comp].items():
+            st, others = where[code], []
+            if comp in outlook.NEARBY:
+                own = rows[0][:, 1]   # columns 1 and 2: the anomaly over the last 3 h and in the newest hour
+                or_own = lambda a: np.where(np.isfinite(a), a, own)
+                around = [data[comp][c][4][0][:, 2] for c in outlook.nearest(st, [where[c] for c in data[comp]])]
+                others = [or_own(mean_of(around, 1)) if around else own]
+                for c in EXPECTED:
+                    if c != comp:
+                        others.append(or_own(data[c][code][4][0][:, 1]) if code in data[c] else own)
+            dark = darkness(st["lat"], st["lon"], t0 + start * HOUR, n - start)
+            more = more_features(wind[near[code]], mixing[near[code]], dark, hours[start:], others)
+            full[code] = [np.column_stack(pair) for pair in zip(rows, more)]
+        for name, rows_of in (("coef", {code: d[4] for code, d in data[comp].items()}), ("full", full)):
+            coef, report, predicted = [], [], np.full((len(full), LEADS, n - start), np.nan)
+            for h in range(1, LEADS + 1):
+                xs = [rows_of[code][h - 1] for code in full]
+                ys = [shift(x - level, h) for _, _, x, level, _ in data[comp].values()]
+                coef.append(fit(xs, ys).round(3).tolist())
+                # the checks use weeks the fit has not seen
+                held = np.array([fit([x[fold != f] for x in xs], [y[fold != f] for y in ys]) for f in range(5)])[fold]
+                ratio = []
+                for i, ((v, usual, _, level, _), x) in enumerate(zip(data[comp].values(), xs)):
+                    p = predicted[i, h - 1] = np.exp((x * held).sum(1) + shift(level, h)) - OFFSET
+                    u, o = shift(usual, h), shift(v, h)
+                    ok = np.isfinite(p) & np.isfinite(o)
+                    ratio.append(np.abs(p - o)[ok].mean() / np.abs(u - o)[ok].mean())
+                report.append(f"{np.mean(ratio):.0%}")
+            model[name][comp] = coef
+            print(f"{comp} {name}, {len(full)} stations, error against the usual line 1-{LEADS} h ahead: {' '.join(report)}")
+            if comp in MIN_CHANGE:
+                check_night(comp, list(data[comp].values()), predicted, hours[start:])
 
     with open(os.path.join(here, "outlook_model.json"), "w") as f:
         json.dump(model, f, separators=(",", ":"))
